@@ -197,8 +197,8 @@ import { ProductCardComponent } from '../../../shared/components/product-card/pr
                 </button>
               }
               <div class="grid grid-cols-2 gap-3">
-                <button type="button" (click)="downloadSpecification()" class="min-h-10 rounded-[6px] border border-border px-3 text-center text-xs font-semibold text-text-primary transition-colors hover:border-accent hover:bg-surface-raised hover:text-accent">Tải bảng thông số</button>
-                <a href="tel:0989820101" class="flex min-h-10 items-center justify-center rounded-[6px] border border-border px-3 text-center text-xs font-semibold text-text-primary transition-colors hover:border-accent hover:bg-surface-raised hover:text-accent">Liên hệ tư vấn xưởng</a>
+                <button type="button" (click)="downloadSpecification()" class="min-h-10 rounded-[6px] border border-border px-3 text-center text-xs font-semibold text-text-primary transition-colors hover:bg-surface-raised hover:text-accent">Tải bảng thông số</button>
+                <a href="tel:0989820101" class="flex min-h-10 items-center justify-center rounded-[6px] border border-border px-3 text-center text-xs font-semibold text-text-primary transition-colors hover:bg-surface-raised hover:text-accent">Liên hệ tư vấn xưởng</a>
               </div>
               @if (addedNotice()) { <p class="text-sm font-medium text-success" role="status">Đã thêm vào giỏ hàng.</p> }
               @if (actionError()) { <p class="text-sm text-danger" role="alert">{{ actionError() }}</p> }
@@ -249,7 +249,7 @@ import { ProductCardComponent } from '../../../shared/components/product-card/pr
                   type="button"
                   (click)="navigateGallery(-1)"
                   aria-label="Ảnh sản phẩm trước"
-                  class="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-bg-elevated/95 border border-border shadow-md flex items-center justify-center text-text-primary hover:bg-accent hover:text-white hover:border-accent transition-colors"
+                  class="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-bg-elevated/95 border border-border shadow-md flex items-center justify-center text-text-primary hover:bg-accent hover:text-white transition-colors"
                 >
                   <lucide-icon [img]="ChevronLeftIcon" [size]="18" />
                 </button>
@@ -257,7 +257,7 @@ import { ProductCardComponent } from '../../../shared/components/product-card/pr
                   type="button"
                   (click)="navigateGallery(1)"
                   aria-label="Ảnh sản phẩm tiếp theo"
-                  class="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-bg-elevated/95 border border-border shadow-md flex items-center justify-center text-text-primary hover:bg-accent hover:text-white hover:border-accent transition-colors"
+                  class="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-bg-elevated/95 border border-border shadow-md flex items-center justify-center text-text-primary hover:bg-accent hover:text-white transition-colors"
                 >
                   <lucide-icon [img]="ChevronRightIcon" [size]="18" />
                 </button>
@@ -268,7 +268,7 @@ import { ProductCardComponent } from '../../../shared/components/product-card/pr
                   (click)="openLightbox()"
                   aria-label="Phóng to ảnh sản phẩm"
                   title="Phóng to ảnh"
-                  class="absolute right-3 bottom-3 w-9 h-9 rounded-full bg-bg-elevated/95 border border-border shadow-md flex items-center justify-center text-text-primary hover:bg-accent hover:text-white hover:border-accent transition-colors"
+                  class="absolute right-3 bottom-3 w-9 h-9 rounded-full bg-bg-elevated/95 border border-border shadow-md flex items-center justify-center text-text-primary hover:bg-accent hover:text-white transition-colors"
                 >
                   <lucide-icon [img]="ZoomInIcon" [size]="17" />
                 </button>

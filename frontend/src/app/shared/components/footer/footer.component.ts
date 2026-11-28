@@ -2,13 +2,14 @@ import { Component, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import { LucideAngularModule, Phone, MessageCircle, MapPin, Mail, Globe } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
+import { AiChatWidgetComponent } from '../ai-chat/ai-chat-widget.component';
 import { filter } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 @Component({
   selector: 'app-footer',
   standalone: true,
-  imports: [RouterLink, LucideAngularModule],
+  imports: [RouterLink, LucideAngularModule, AiChatWidgetComponent],
   template: `
     <footer class="bg-[#6b6b6b] text-white border-t border-border mt-14">
       <div class="max-w-7xl mx-auto px-4 py-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 text-sm">
@@ -116,36 +117,37 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
       </div>
     </footer>
 
-    <!-- Floating contact links -->
-    @if (!hideContactDock()) {
-    <div class="fixed bottom-5 right-5 z-40 flex flex-col gap-3 sm:bottom-6 sm:right-6 sm:gap-3.5">
-      <a
-        [href]="googleMapsUrl"
-        target="_blank"
-        rel="noopener noreferrer"
-        title="Mở bản đồ Google Maps"
-        class="flex h-14 w-14 items-center justify-center rounded-full bg-[#187115] text-white shadow-lg transition-transform hover:scale-110 hover:bg-[#1e8a1b] sm:h-16 sm:w-16"
-      >
-        <lucide-icon [img]="MapPinIcon" [size]="25" />
-      </a>
-      <a
-        href="https://wa.me/84989820101"
-        target="_blank"
-        rel="noopener noreferrer"
-        title="Chat WhatsApp / Zalo: 098 98 20 101"
-        class="flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg transition-transform hover:scale-110 hover:opacity-95 sm:h-16 sm:w-16"
-      >
-        <lucide-icon [img]="MessageIcon" [size]="25" />
-      </a>
-      <a
-        href="tel:0989820101"
-        title="Gọi Hotline: 098 98 20 101"
-        class="flex h-14 w-14 items-center justify-center rounded-full bg-[#d32f2f] text-white shadow-lg transition-transform hover:scale-110 hover:opacity-95 sm:h-16 sm:w-16"
-      >
-        <lucide-icon [img]="PhoneIcon" [size]="25" />
-      </a>
+    <!-- Unified floating action dock (AI assistant + contact buttons in one stack) -->
+    <div class="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3 sm:bottom-6 sm:right-6 sm:gap-3.5">
+      <app-ai-chat-widget />
+      @if (!hideContactDock()) {
+        <a
+          [href]="googleMapsUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Mở bản đồ Google Maps"
+          class="flex h-14 w-14 items-center justify-center rounded-full bg-[#187115] text-white shadow-lg transition-transform hover:scale-110 hover:bg-[#1e8a1b] sm:h-16 sm:w-16"
+        >
+          <lucide-icon [img]="MapPinIcon" [size]="25" />
+        </a>
+        <a
+          href="https://wa.me/84989820101"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Chat WhatsApp / Zalo: 098 98 20 101"
+          class="flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg transition-transform hover:scale-110 hover:opacity-95 sm:h-16 sm:w-16"
+        >
+          <lucide-icon [img]="MessageIcon" [size]="25" />
+        </a>
+        <a
+          href="tel:0989820101"
+          title="Gọi Hotline: 098 98 20 101"
+          class="flex h-14 w-14 items-center justify-center rounded-full bg-[#d32f2f] text-white shadow-lg transition-transform hover:scale-110 hover:opacity-95 sm:h-16 sm:w-16"
+        >
+          <lucide-icon [img]="PhoneIcon" [size]="25" />
+        </a>
+      }
     </div>
-    }
   `,
 })
 export class FooterComponent {

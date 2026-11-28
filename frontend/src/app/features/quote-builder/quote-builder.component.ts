@@ -2,16 +2,21 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { Subject, catchError, debounceTime, distinctUntilChanged, of, switchMap, tap } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CatalogApiService } from '../../core/services/catalog-api.service';
 import { QuoteApiService } from '../../core/services/quote-api.service';
 import { CartApiService } from '../../core/services/cart-api.service';
 import { ToastService } from '../../shared/components/toast/toast.component';
 import { AuthService } from '../../core/services/auth.service';
 import { Material, ProcessingMethod } from '../../core/models/catalog.models';
-import { FileUploadResponse, QuoteCalculationResponse } from '../../core/models/quote.models';
+import { FileUploadResponse, QuoteCalculationRequest, QuoteCalculationResponse } from '../../core/models/quote.models';
 import { VndCurrencyPipe } from '../../core/pipes/vnd-currency.pipe';
 import { Nameplate3dViewerComponent } from './nameplate-3d-viewer.component';
 import { ButtonDirective } from '../../shared/components/button/button.component';
+import { downloadSpecSheetPdf } from './spec-sheet-pdf';
+
+const MAX_ARTWORK_BYTES = 5 * 1024 * 1024;
 
 @Component({
   selector: 'app-quote-builder',
@@ -61,8 +66,9 @@ import { ButtonDirective } from '../../shared/components/button/button.component
 
           <!-- Material Selector -->
           <div>
-            <label class="mb-2 block text-sm font-semibold text-text-secondary">Vật liệu kim loại / nhựa *</label>
+            <label for="qb-material" class="mb-2 block text-sm font-semibold text-text-secondary">Vật liệu kim loại / nhựa *</label>
             <select
+              id="qb-material"
               [(ngModel)]="selectedMaterialId"
               (ngModelChange)="onMaterialChange()"
               class="industrial-input min-h-12 w-full px-3.5 py-3 text-sm font-medium"
@@ -77,10 +83,11 @@ import { ButtonDirective } from '../../shared/components/button/button.component
 
           <!-- Processing Method Selector -->
           <div>
-            <label class="mb-2 block text-sm font-semibold text-text-secondary">Công nghệ gia công bề mặt *</label>
+            <label for="qb-method" class="mb-2 block text-sm font-semibold text-text-secondary">Công nghệ gia công bề mặt *</label>
             <select
+              id="qb-method"
               [(ngModel)]="selectedMethodId"
-              (ngModelChange)="recalculate()"
+              (ngModelChange)="onConfigChanged()"
               class="industrial-input min-h-12 w-full px-3.5 py-3 text-sm font-medium"
             >
               @for (pm of availableMethods(); track pm.id) {
@@ -94,11 +101,12 @@ import { ButtonDirective } from '../../shared/components/button/button.component
           <!-- Dimensions Grid -->
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label class="mb-1.5 block text-xs font-semibold text-text-secondary sm:text-sm">Chiều dài (mm)</label>
+              <label for="qb-width" class="mb-1.5 block text-xs font-semibold text-text-secondary sm:text-sm">Chiều dài (mm)</label>
               <input
+                id="qb-width"
                 type="number"
                 [(ngModel)]="widthMm"
-                (ngModelChange)="recalculate()"
+                (ngModelChange)="onConfigChanged()"
                 min="5"
                 max="2000"
                 step="1"
@@ -106,11 +114,12 @@ import { ButtonDirective } from '../../shared/components/button/button.component
               />
             </div>
             <div>
-              <label class="mb-1.5 block text-xs font-semibold text-text-secondary sm:text-sm">Chiều rộng (mm)</label>
+              <label for="qb-height" class="mb-1.5 block text-xs font-semibold text-text-secondary sm:text-sm">Chiều rộng (mm)</label>
               <input
+                id="qb-height"
                 type="number"
                 [(ngModel)]="heightMm"
-                (ngModelChange)="recalculate()"
+                (ngModelChange)="onConfigChanged()"
                 min="5"
                 max="2000"
                 step="1"
@@ -118,11 +127,12 @@ import { ButtonDirective } from '../../shared/components/button/button.component
               />
             </div>
             <div>
-              <label class="mb-1.5 block text-xs font-semibold text-text-secondary sm:text-sm">Độ dày (mm)</label>
+              <label for="qb-thickness" class="mb-1.5 block text-xs font-semibold text-text-secondary sm:text-sm">Độ dày (mm)</label>
               <input
+                id="qb-thickness"
                 type="number"
                 [(ngModel)]="thicknessMm"
-                (ngModelChange)="recalculate()"
+                (ngModelChange)="onConfigChanged()"
                 [min]="selectedMaterial()?.minThicknessMm || 0.2"
                 [max]="selectedMaterial()?.maxThicknessMm || 10"
                 step="0.1"
@@ -133,13 +143,13 @@ import { ButtonDirective } from '../../shared/components/button/button.component
 
           <!-- Quantity & Volume Tiers -->
           <div>
-            <div class="flex items-center justify-between mb-1">
-              <label class="text-sm font-semibold text-text-secondary">Số lượng đặt sản xuất (tem)</label>
-              <div class="flex flex-wrap gap-1.5 font-mono text-xs">
+            <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
+              <label for="qb-quantity" class="text-sm font-semibold text-text-secondary">Số lượng đặt sản xuất (tem)</label>
+              <div class="flex flex-wrap gap-1.5 font-mono text-xs" role="group" aria-label="Chọn nhanh số lượng">
                 @for (presetQty of [50, 200, 500, 1000]; track presetQty) {
                   <button
                     type="button"
-                    (click)="quantity = presetQty; recalculate()"
+                    (click)="quantity = presetQty; onConfigChanged()"
                     class="quote-quantity-preset"
                     [class.is-active]="quantity === presetQty"
                   >
@@ -149,9 +159,10 @@ import { ButtonDirective } from '../../shared/components/button/button.component
               </div>
             </div>
             <input
+              id="qb-quantity"
               type="number"
               [(ngModel)]="quantity"
-              (ngModelChange)="recalculate()"
+              (ngModelChange)="onConfigChanged()"
               min="1"
               step="1"
               class="industrial-input min-h-12 w-full px-3 py-2.5 text-lg font-mono font-bold tabular-nums"
@@ -160,14 +171,15 @@ import { ButtonDirective } from '../../shared/components/button/button.component
 
           <!-- 3D Engraving Text & Rivets -->
           <div class="space-y-3 rounded-lg bg-surface p-4 sm:p-5">
-            <div class="flex items-center justify-between">
-              <label class="text-sm font-semibold text-text-secondary">Nội dung hiển thị trên tem 3D</label>
-              <label class="flex cursor-pointer items-center gap-1.5 text-xs text-text-secondary">
-                <input type="checkbox" [(ngModel)]="cornerRivets" class="accent-accent" />
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label for="qb-preview-text" class="text-sm font-semibold text-text-secondary">Nội dung hiển thị trên tem 3D</label>
+              <label for="qb-corner-rivets" class="flex cursor-pointer items-center gap-1.5 text-xs text-text-secondary">
+                <input id="qb-corner-rivets" type="checkbox" [(ngModel)]="cornerRivets" class="accent-accent" />
                 <span>4 lỗ đinh tán góc</span>
               </label>
             </div>
             <textarea
+              id="qb-preview-text"
               rows="3"
               [(ngModel)]="previewText"
               class="industrial-input w-full px-3 py-2.5 text-sm font-mono"
@@ -175,18 +187,19 @@ import { ButtonDirective } from '../../shared/components/button/button.component
           </div>
 
           <!-- Technical Artwork File Upload (SeaweedFS S3) -->
-          <div class="space-y-2">
-            <label class="mb-1 block text-sm font-semibold text-text-secondary">
-              Tải lên bản vẽ thiết kế (.CDR, .AI, .PDF, .DXF, .PNG)
+          <div class="space-y-2.5">
+            <label for="qb-artwork-file" class="mb-1 block text-sm font-semibold text-text-secondary">
+              Tải lên bản vẽ thiết kế (PNG/JPG/SVG tối đa 5 MB, hoặc .CDR/.AI/.PDF/.DXF)
             </label>
             <input
+              id="qb-artwork-file"
               type="file"
               (change)="onFileSelected($event)"
-              accept=".cdr,.ai,.pdf,.dxf,.svg,.png,.jpg,.jpeg,.zip"
+              accept=".cdr,.ai,.pdf,.dxf,.svg,.png,.jpg,.jpeg"
               class="quote-file-input block min-h-12 w-full rounded-lg border border-border bg-bg p-2 text-sm text-text-secondary file:mr-3 file:min-h-9 file:rounded-[5px] file:border file:border-[#9acb98] file:bg-[#c8e6c1] file:px-3 file:py-2 file:text-sm file:font-semibold file:text-[#202124] hover:file:bg-[#b6dcae]"
             />
             @if (fileUploadError()) {
-              <div class="mt-1 text-sm text-danger">{{ fileUploadError() }}</div>
+              <div class="mt-1 text-sm text-danger" role="alert">{{ fileUploadError() }}</div>
             }
             @if (uploading()) {
               <div class="mt-1 text-sm font-mono text-accent">Đang tải file lên máy chủ xưởng...</div>
@@ -197,17 +210,63 @@ import { ButtonDirective } from '../../shared/components/button/button.component
                   <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
                   {{ uploadedFile()!.fileName }}
                 </span>
-                <button type="button" (click)="uploadedFile.set(null)" class="site-action-danger ml-2" aria-label="Xóa tệp đã tải lên">
+                <button type="button" (click)="clearArtwork()" class="site-action-danger ml-2" aria-label="Xóa tệp đã tải lên">
                   <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12" /></svg>
                 </button>
+              </div>
+            }
+
+            @if (artworkDataUrl()) {
+              <div class="space-y-3 rounded-lg border border-border bg-surface p-3.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-semibold uppercase tracking-wide text-text-secondary">Căn chỉnh bản vẽ trên tem 3D</span>
+                  <button
+                    type="button"
+                    (click)="resetArtworkTransform()"
+                    class="rounded-[5px] bg-surface-raised px-2.5 py-1 text-xs font-medium text-text-primary hover:bg-border/60"
+                  >
+                    Đặt lại vị trí
+                  </button>
+                </div>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label for="qb-art-scale" class="mb-1 flex justify-between text-xs text-text-secondary">
+                      <span>Tỷ lệ</span>
+                      <span class="font-mono tabular-nums">{{ (artworkScale * 100).toFixed(0) }}%</span>
+                    </label>
+                    <input id="qb-art-scale" type="range" min="0.25" max="2" step="0.05" [(ngModel)]="artworkScale" class="w-full accent-accent" />
+                  </div>
+                  <div>
+                    <label for="qb-art-rotate" class="mb-1 flex justify-between text-xs text-text-secondary">
+                      <span>Xoay</span>
+                      <span class="font-mono tabular-nums">{{ artworkRotation }}°</span>
+                    </label>
+                    <input id="qb-art-rotate" type="range" min="-180" max="180" step="5" [(ngModel)]="artworkRotation" class="w-full accent-accent" />
+                  </div>
+                  <div>
+                    <label for="qb-art-x" class="mb-1 flex justify-between text-xs text-text-secondary">
+                      <span>Dịch ngang (X)</span>
+                      <span class="font-mono tabular-nums">{{ artworkOffsetX }}%</span>
+                    </label>
+                    <input id="qb-art-x" type="range" min="-45" max="45" step="1" [(ngModel)]="artworkOffsetX" class="w-full accent-accent" />
+                  </div>
+                  <div>
+                    <label for="qb-art-y" class="mb-1 flex justify-between text-xs text-text-secondary">
+                      <span>Dịch dọc (Y)</span>
+                      <span class="font-mono tabular-nums">{{ artworkOffsetY }}%</span>
+                    </label>
+                    <input id="qb-art-y" type="range" min="-45" max="45" step="1" [(ngModel)]="artworkOffsetY" class="w-full accent-accent" />
+                  </div>
+                </div>
               </div>
             }
           </div>
 
           <!-- Customer Note -->
           <div>
-            <label class="mb-2 block text-sm font-semibold text-text-secondary">Ghi chú kỹ thuật cho xưởng</label>
+            <label for="qb-note" class="mb-2 block text-sm font-semibold text-text-secondary">Ghi chú kỹ thuật cho xưởng</label>
             <input
+              id="qb-note"
               type="text"
               [(ngModel)]="customerNote"
               placeholder="VD: Bo góc R3, đổ sơn đen nền, dán sẵn keo 3M mặt sau..."
@@ -237,6 +296,10 @@ import { ButtonDirective } from '../../shared/components/button/button.component
             [previewText]="previewText"
             [cornerRivets]="cornerRivets"
             [artworkDataUrl]="artworkDataUrl()"
+            [artworkScale]="artworkScale"
+            [artworkOffsetX]="artworkOffsetX"
+            [artworkOffsetY]="artworkOffsetY"
+            [artworkRotation]="artworkRotation"
             [cadFileName]="uploadedFile()?.fileName || null"
           />
 
@@ -255,19 +318,40 @@ import { ButtonDirective } from '../../shared/components/button/button.component
               <span class="text-xs font-semibold uppercase tracking-wider text-accent">Bước 3</span>
               <h2 class="mt-1 font-heading text-base font-bold text-text-primary sm:text-lg">Bảng tính báo giá</h2>
             </div>
-            @if (calculating()) {
-              <span class="tni-chip no-dot" data-tone="info">Đang tính...</span>
-            }
+            <div class="flex flex-wrap items-center gap-2">
+              @if (calculating()) {
+                <span class="tni-chip no-dot" data-tone="info" role="status">đang tính…</span>
+              }
+              <button
+                type="button"
+                (click)="copyShareLink()"
+                appButton
+                variant="secondary"
+                size="sm"
+              >
+                Sao chép link báo giá
+              </button>
+              <button
+                type="button"
+                (click)="downloadSpecPdf()"
+                [disabled]="!quote() || !!quoteError() || generatingPdf()"
+                appButton
+                variant="secondary"
+                size="sm"
+              >
+                {{ generatingPdf() ? 'Đang tạo PDF...' : 'Tải bản vẽ kỹ thuật (PDF)' }}
+              </button>
+            </div>
           </div>
 
           @if (quoteError()) {
-            <div class="p-2.5 rounded-[6px] border border-danger/50 bg-danger/10 text-xs text-danger">
+            <div class="p-3 rounded-[6px] border border-danger/50 bg-danger/10 text-xs font-medium text-danger" role="alert">
               {{ quoteError() }}
             </div>
           }
 
           @if (quote()) {
-            <div class="grid gap-4 text-sm md:grid-cols-2 xl:grid-cols-4">
+            <div class="grid gap-4 text-sm md:grid-cols-2 xl:grid-cols-4" [class.opacity-70]="calculating()">
               <div class="space-y-2 rounded-lg border border-border bg-bg p-4">
                 <div class="flex justify-between">
                   <span class="text-text-secondary">Chế độ tính</span>
@@ -305,12 +389,13 @@ import { ButtonDirective } from '../../shared/components/button/button.component
               </div>
 
               <div class="space-y-3 rounded-lg border border-border bg-bg p-4">
-                <label class="flex cursor-pointer items-center justify-between gap-3">
+                <label for="qb-vat" class="flex cursor-pointer items-center justify-between gap-3">
                   <span class="text-text-secondary font-medium">Xuất hóa đơn VAT đỏ (10%)</span>
                   <input
+                    id="qb-vat"
                     type="checkbox"
                     [(ngModel)]="requiresVatInvoice"
-                    (ngModelChange)="recalculate()"
+                    (ngModelChange)="onConfigChanged()"
                     class="rounded border-border accent-accent"
                   />
                 </label>
@@ -341,29 +426,29 @@ import { ButtonDirective } from '../../shared/components/button/button.component
             } @else {
               <p class="text-sm text-text-secondary">Kiểm tra kỹ thông số trước khi lưu cấu hình vào giỏ hàng.</p>
               <button
-              type="button"
-              (click)="addCustomItemToCart()"
-              [disabled]="addingToCart() || !quote() || !!quoteError()"
-              appButton
-              variant="primary"
-              size="lg"
-              class="min-h-12 w-full sm:w-auto"
-            >
+                type="button"
+                (click)="addCustomItemToCart()"
+                [disabled]="addingToCart() || !quote() || !!quoteError()"
+                appButton
+                variant="primary"
+                size="lg"
+                class="min-h-12 w-full sm:w-auto"
+              >
                 {{ addingToCart() ? 'Đang thêm vào giỏ...' : '+ Thêm cấu hình vào giỏ hàng' }}
               </button>
 
               @if (addedSuccess()) {
                 <div class="rounded-[6px] border border-success/50 bg-success/10 p-3 text-sm text-success sm:ml-auto">
-                <svg viewBox="0 0 24 24" class="mr-1 inline h-4 w-4 align-text-bottom" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M3 4h2l2.2 10.1a2 2 0 0 0 2 1.6h8.5a2 2 0 0 0 1.9-1.4L21 8H6" />
-                  <circle cx="10" cy="19" r="1.3" />
-                  <circle cx="18" cy="19" r="1.3" />
-                </svg>
-                Đã lưu cấu hình vào giỏ!
-                <a routerLink="/cart" class="inline-flex items-center gap-1 underline font-semibold text-steel hover:text-steel-hover">
-                  Mở giỏ hàng
-                  <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 12h14m0 0-6-6m6 6-6 6" /></svg>
-                </a>
+                  <svg viewBox="0 0 24 24" class="mr-1 inline h-4 w-4 align-text-bottom" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 4h2l2.2 10.1a2 2 0 0 0 2 1.6h8.5a2 2 0 0 0 1.9-1.4L21 8H6" />
+                    <circle cx="10" cy="19" r="1.3" />
+                    <circle cx="18" cy="19" r="1.3" />
+                  </svg>
+                  Đã lưu cấu hình vào giỏ!
+                  <a routerLink="/cart" class="inline-flex items-center gap-1 underline font-semibold text-steel hover:text-steel-hover">
+                    Mở giỏ hàng
+                    <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 12h14m0 0-6-6m6 6-6 6" /></svg>
+                  </a>
                 </div>
               }
             }
@@ -381,6 +466,7 @@ export class QuoteBuilderComponent implements OnInit {
   readonly authService = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly recalcSubject = new Subject<QuoteCalculationRequest>();
 
   readonly materials = signal<Material[]>([]);
   readonly quote = signal<QuoteCalculationResponse | null>(null);
@@ -389,6 +475,7 @@ export class QuoteBuilderComponent implements OnInit {
   readonly calculating = signal(false);
   readonly uploading = signal(false);
   readonly addingToCart = signal(false);
+  readonly generatingPdf = signal(false);
   readonly addedSuccess = signal(false);
   readonly quoteError = signal('');
   readonly fileUploadError = signal('');
@@ -405,6 +492,11 @@ export class QuoteBuilderComponent implements OnInit {
   previewText = 'MÁY BƠM CÔNG NGHIỆP\nMODEL: TNI-304-PRO\nS/N: 2026-00849';
   customerNote = '';
 
+  artworkScale = 1;
+  artworkOffsetX = 0;
+  artworkOffsetY = 0;
+  artworkRotation = 0;
+
   readonly selectedMaterial = computed(
     () => this.materials().find((m) => m.id === this.selectedMaterialId) || null
   );
@@ -417,6 +509,37 @@ export class QuoteBuilderComponent implements OnInit {
     () => this.availableMethods().find((pm) => pm.id === this.selectedMethodId) || null
   );
 
+  constructor() {
+    this.recalcSubject
+      .pipe(
+        debounceTime(300),
+        distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+        tap(() => {
+          this.calculating.set(true);
+          this.quoteError.set('');
+        }),
+        switchMap((req) =>
+          this.quoteApi.calculateQuote(req).pipe(
+            catchError((err) => {
+              this.calculating.set(false);
+              this.quoteError.set(this.mapQuoteError(err?.error?.message));
+              return of(null);
+            })
+          )
+        ),
+        takeUntilDestroyed()
+      )
+      .subscribe((res) => {
+        if (!res) return;
+        this.calculating.set(false);
+        if (res.success && res.data) {
+          this.quote.set(res.data);
+        } else {
+          this.quoteError.set(this.mapQuoteError(res.message));
+        }
+      });
+  }
+
   scrollToSection(event: Event, sectionId: string): void {
     event.preventDefault();
     document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -428,6 +551,13 @@ export class QuoteBuilderComponent implements OnInit {
     this.widthMm = this.readDimension(qp.get('w'), this.widthMm, 5, 2000);
     this.heightMm = this.readDimension(qp.get('h'), this.heightMm, 5, 2000);
     this.thicknessMm = this.readDimension(qp.get('t'), this.thicknessMm, 0.1, 100);
+    this.quantity = Math.floor(this.readDimension(qp.get('qty'), this.quantity, 1, 100000));
+    const qVat = qp.get('vat');
+    if (qVat === '0' || qVat === 'false') {
+      this.requiresVatInvoice = false;
+    } else if (qVat === '1' || qVat === 'true') {
+      this.requiresVatInvoice = true;
+    }
 
     this.catalogApi.getMaterials().subscribe({
       next: (res) => {
@@ -442,7 +572,7 @@ export class QuoteBuilderComponent implements OnInit {
           const matchedMethod = methods.find((pm) => pm.id === qMethod) || methods[0];
           this.selectedMethodId = matchedMethod?.id || '';
 
-          this.recalculate();
+          this.triggerCalculation(true);
         }
       },
     });
@@ -464,40 +594,73 @@ export class QuoteBuilderComponent implements OnInit {
     if (!methods.some((m) => m.id === this.selectedMethodId)) {
       this.selectedMethodId = methods[0]?.id || '';
     }
-    this.recalculate();
+    this.onConfigChanged();
   }
 
-  recalculate(): void {
+  onConfigChanged(): void {
+    this.syncQueryParams();
+    this.triggerCalculation(false);
+  }
+
+  private syncQueryParams(): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {
+        materialId: this.selectedMaterialId || null,
+        processingMethodId: this.selectedMethodId || null,
+        w: this.widthMm,
+        h: this.heightMm,
+        t: this.thicknessMm,
+        qty: this.quantity,
+        vat: this.requiresVatInvoice ? '1' : '0',
+      },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
+  private triggerCalculation(immediate: boolean): void {
     if (!this.selectedMaterialId || !this.selectedMethodId) return;
     if (this.widthMm < 1 || this.heightMm < 1 || this.thicknessMm < 0.1 || this.quantity < 1) return;
 
-    this.calculating.set(true);
-    this.quoteError.set('');
+    const req: QuoteCalculationRequest = {
+      materialId: this.selectedMaterialId,
+      processingMethodId: this.selectedMethodId,
+      widthMm: Number(this.widthMm),
+      heightMm: Number(this.heightMm),
+      thicknessMm: Number(this.thicknessMm),
+      quantity: Math.floor(Number(this.quantity)),
+      requiresVatInvoice: this.requiresVatInvoice,
+    };
 
-    this.quoteApi
-      .calculateQuote({
-        materialId: this.selectedMaterialId,
-        processingMethodId: this.selectedMethodId,
-        widthMm: Number(this.widthMm),
-        heightMm: Number(this.heightMm),
-        thicknessMm: Number(this.thicknessMm),
-        quantity: Math.floor(Number(this.quantity)),
-        requiresVatInvoice: this.requiresVatInvoice,
-      })
-      .subscribe({
+    if (immediate) {
+      this.calculating.set(true);
+      this.quoteError.set('');
+      this.quoteApi.calculateQuote(req).subscribe({
         next: (res) => {
           this.calculating.set(false);
           if (res.success && res.data) {
             this.quote.set(res.data);
           } else {
-            this.quoteError.set(res.message || 'Thông số chưa hợp lệ.');
+            this.quoteError.set(this.mapQuoteError(res.message));
           }
         },
         error: (err) => {
           this.calculating.set(false);
-          this.quoteError.set(err?.error?.message || 'Độ dày hoặc công nghệ gia công không tương thích với vật liệu.');
+          this.quoteError.set(this.mapQuoteError(err?.error?.message));
         },
       });
+    } else {
+      this.calculating.set(true);
+      this.recalcSubject.next(req);
+    }
+  }
+
+  private mapQuoteError(raw?: string): string {
+    if (raw && /not configured yet|manual quote/i.test(raw)) {
+      return 'Vật liệu này cần báo giá thủ công, vui lòng gọi xưởng (098 98 20 101).';
+    }
+    return raw || 'Độ dày hoặc công nghệ gia công không tương thích với vật liệu.';
   }
 
   onFileSelected(event: Event): void {
@@ -506,8 +669,13 @@ export class QuoteBuilderComponent implements OnInit {
     if (!file) return;
 
     this.fileUploadError.set('');
+    if (file.size > MAX_ARTWORK_BYTES) {
+      this.fileUploadError.set('Dung lượng tệp tối đa là 5 MB. Vui lòng nén hoặc chọn tệp nhỏ hơn.');
+      input.value = '';
+      return;
+    }
 
-    if (/\.(png|jpe?g|svg|webp)$/i.test(file.name)) {
+    if (/\.(png|jpe?g|svg)$/i.test(file.name)) {
       const reader = new FileReader();
       reader.onload = () => {
         this.artworkDataUrl.set(typeof reader.result === 'string' ? reader.result : null);
@@ -527,9 +695,63 @@ export class QuoteBuilderComponent implements OnInit {
       },
       error: (err) => {
         this.uploading.set(false);
-        this.quoteError.set(err?.error?.message || 'Tải file thiết kế thất bại.');
+        this.fileUploadError.set(err?.error?.message || 'Tải file thiết kế thất bại.');
       },
     });
+  }
+
+  clearArtwork(): void {
+    this.uploadedFile.set(null);
+    this.artworkDataUrl.set(null);
+    this.resetArtworkTransform();
+  }
+
+  resetArtworkTransform(): void {
+    this.artworkScale = 1;
+    this.artworkOffsetX = 0;
+    this.artworkOffsetY = 0;
+    this.artworkRotation = 0;
+  }
+
+  copyShareLink(): void {
+    this.syncQueryParams();
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(window.location.href).then(() => {
+        this.toast.show('Đã sao chép đường dẫn cấu hình báo giá.', 'success', 'Đã sao chép link');
+      });
+    }
+  }
+
+  async downloadSpecPdf(): Promise<void> {
+    const q = this.quote();
+    if (!q || this.generatingPdf()) return;
+    this.generatingPdf.set(true);
+    const fmt = (v: number) => new Intl.NumberFormat('vi-VN').format(Math.round(v)) + ' đ';
+    try {
+      await downloadSpecSheetPdf({
+        materialName: this.selectedMaterial()?.name || 'Inox 304',
+        materialCode: this.selectedMaterial()?.code || 'INOX_304',
+        processName: this.selectedMethod()?.name || 'Gia công',
+        widthMm: this.widthMm,
+        heightMm: this.heightMm,
+        thicknessMm: this.thicknessMm,
+        quantity: q.quantity,
+        unitPriceText: fmt(q.unitPrice),
+        subtotalText: fmt(q.subtotalAmount),
+        discountText: q.discountAmount > 0 ? fmt(q.discountAmount) : null,
+        vatText: this.requiresVatInvoice ? fmt(q.vatAmount) : null,
+        totalText: fmt(q.totalAmount),
+        depositText: fmt(q.depositRequiredAmount),
+        leadTimeDays: q.estimatedLeadTimeDays,
+        formulaMode: q.pricingFormulaMode,
+        customerNote: this.customerNote.trim(),
+        cadFileName: this.uploadedFile()?.fileName || null,
+        artworkDataUrl: this.artworkDataUrl(),
+        previewText: this.previewText,
+      });
+    } finally {
+      this.generatingPdf.set(false);
+    }
   }
 
   addCustomItemToCart(): void {
@@ -539,7 +761,7 @@ export class QuoteBuilderComponent implements OnInit {
     }
 
     if (!this.authService.isAuthenticated()) {
-      this.router.navigate(['/login'], { queryParams: { returnUrl: '/quote-builder' } });
+      this.router.navigate(['/login'], { queryParams: { returnUrl: this.router.url } });
       return;
     }
 

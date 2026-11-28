@@ -54,6 +54,10 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
 
+        if (isOptionalAuthEndpoint(method, path)) {
+            return handleOptionalAuth(exchange, chain);
+        }
+
         String authHeader = request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
         if (!StringUtils.hasText(authHeader) || !authHeader.startsWith("Bearer ")) {
             return writeErrorResponse(exchange, HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHORIZED, "Missing or invalid Authorization header");
@@ -113,7 +117,55 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
         if (method == HttpMethod.GET && (path.equals("/api/v1/payments/vnpay-return") || path.equals("/api/v1/payments/vnpay-ipn"))) {
             return true;
         }
+        if (method == HttpMethod.GET && path.equals("/api/v1/chat/config")) {
+            return true;
+        }
         return false;
+    }
+
+    private boolean isOptionalAuthEndpoint(HttpMethod method, String path) {
+        return method == HttpMethod.POST && path.equals("/api/v1/chat");
+    }
+
+    private Mono<Void> handleOptionalAuth(ServerWebExchange exchange, GatewayFilterChain chain) {
+        ServerHttpRequest request = exchange.getRequest();
+        String authHeader = request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
+        String resolvedUserId = null;
+        String resolvedRole = null;
+
+        if (StringUtils.hasText(authHeader) && authHeader.startsWith("Bearer ")) {
+            String token = authHeader.substring(7).trim();
+            try {
+                Claims claims = Jwts.parser()
+                        .verifyWith(signingKey)
+                        .build()
+                        .parseSignedClaims(token)
+                        .getPayload();
+                String userId = claims.getSubject();
+                String role = claims.get("role", String.class);
+                if (StringUtils.hasText(userId) && StringUtils.hasText(role)) {
+                    resolvedUserId = userId;
+                    resolvedRole = role;
+                }
+            } catch (JwtException | IllegalArgumentException ignored) {
+                // Invalid or expired optional token falls back to anonymous visitor on public chat
+            }
+        }
+
+        final String userIdFinal = resolvedUserId;
+        final String roleFinal = resolvedRole;
+        ServerHttpRequest mutatedRequest = request.mutate()
+                .headers(headers -> {
+                    headers.remove(HEADER_USER_ID);
+                    headers.remove(HEADER_USER_ROLE);
+                    if (userIdFinal != null && roleFinal != null) {
+                        headers.add(HEADER_USER_ID, userIdFinal);
+                        headers.add(HEADER_USER_ROLE, roleFinal);
+                    }
+                })
+                .build();
+
+        return chain.filter(exchange.mutate().request(mutatedRequest).build());
     }
 
     private boolean isAdminEndpoint(String path) {

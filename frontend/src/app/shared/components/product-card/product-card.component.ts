@@ -12,7 +12,7 @@ import { ImagePlaceholderComponent } from '../image-placeholder/image-placeholde
   standalone: true,
   imports: [CommonModule, RouterLink, VndCurrencyPipe, ButtonDirective, ImagePlaceholderComponent],
   template: `
-    <div class="industrial-card group overflow-hidden flex flex-col h-full hover:border-accent">
+    <div class="industrial-card group overflow-hidden flex flex-col h-full">
       <!-- Image -->
       <a [routerLink]="['/products', product.slug]" class="relative block aspect-[4/3] bg-surface border-b border-border overflow-hidden">
         @if (product.imageUrl) {

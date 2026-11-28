@@ -276,14 +276,21 @@ interface MegaMenuColumn {
               (click)="megaMenuOpen.set(!megaMenuOpen())"
               class="h-full inline-flex items-center gap-1.5 fs-nav-underline hover:text-accent uppercase tracking-wide whitespace-nowrap"
               [class.text-accent]="megaMenuOpen()"
+              [class.active-nav]="megaMenuOpen()"
+              [attr.aria-expanded]="megaMenuOpen()"
             >
               <span>Sản phẩm</span>
-              <lucide-icon [img]="ChevronDownIcon" [size]="15" />
+              <lucide-icon
+                [img]="ChevronRightIcon"
+                [size]="15"
+                class="inline-flex transition-transform duration-150 ease-out"
+                [class.rotate-90]="megaMenuOpen()"
+              />
             </button>
 
             @if (megaMenuOpen()) {
               <div
-                class="absolute left-0 right-0 top-full bg-bg-elevated border-b border-border shadow-card-hover z-50 normal-case tracking-normal"
+                class="mega-menu-panel absolute left-0 right-0 top-full bg-bg-elevated border-b border-border shadow-card-hover z-50 normal-case tracking-normal"
               >
                 <div class="max-w-7xl mx-auto px-4 py-6 grid grid-cols-12 gap-6">
                   <div class="col-span-8 grid grid-cols-3 gap-6">
@@ -305,7 +312,7 @@ interface MegaMenuColumn {
                                   routerLink="/products"
                                   [queryParams]="sub.categoryId ? { categoryId: sub.categoryId } : { search: sub.search }"
                                   (click)="megaMenuOpen.set(false)"
-                                  class="inline-flex items-center gap-1.5 text-sm text-text-secondary hover:text-accent transition-colors"
+                                  class="inline-flex items-center gap-1.5 text-sm text-text-secondary hover:text-accent transition-all duration-150 hover:translate-x-0.5"
                                 >
                                   <lucide-icon [img]="ChevronRightIcon" [size]="14" class="text-accent" />
                                   <span>{{ sub.label }}</span>

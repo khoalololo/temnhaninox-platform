@@ -19,6 +19,8 @@ public enum ErrorCode {
     DEPOSIT_NOT_VERIFIED(400, "DEPOSIT_NOT_VERIFIED", "Required 50% deposit has not been verified"),
     BALANCE_NOT_SETTLED(400, "BALANCE_NOT_SETTLED", "Full order balance must be verified before completion"),
     FILE_UPLOAD_ERROR(400, "FILE_UPLOAD_ERROR", "File upload failed or unsupported file format"),
+    RATE_LIMITED(429, "RATE_LIMITED", "Too many requests, please try again later"),
+    SERVICE_UNAVAILABLE(503, "SERVICE_UNAVAILABLE", "Service temporarily unavailable"),
     INTERNAL_ERROR(500, "INTERNAL_ERROR", "Internal server error");
 
     private final int httpStatus;

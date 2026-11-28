@@ -157,4 +157,41 @@ class JwtAuthGlobalFilterTest {
         assertThat(forwarded.get().getRequest().getHeaders().getFirst(JwtAuthGlobalFilter.HEADER_USER_ROLE))
                 .isEqualTo("ADMIN");
     }
+
+    @Test
+    void chatConfig_isPublic_andOptionalChatEndpointStripsSpoofedHeadersOrInjectsValidJwt() {
+        MockServerWebExchange configReq = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/chat/config").build());
+        filter.filter(configReq, ex -> Mono.empty()).block();
+        assertThat(configReq.getResponse().getStatusCode()).isNull();
+
+        MockServerWebExchange anonChat = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/v1/chat")
+                        .header(JwtAuthGlobalFilter.HEADER_USER_ID, "spoofed-id")
+                        .header(JwtAuthGlobalFilter.HEADER_USER_ROLE, "CUSTOMER")
+                        .build());
+        AtomicReference<ServerWebExchange> anonForwarded = new AtomicReference<>();
+        filter.filter(anonChat, ex -> {
+            anonForwarded.set(ex);
+            return Mono.empty();
+        }).block();
+        assertThat(anonForwarded.get().getRequest().getHeaders().containsKey(JwtAuthGlobalFilter.HEADER_USER_ID)).isFalse();
+        assertThat(anonForwarded.get().getRequest().getHeaders().containsKey(JwtAuthGlobalFilter.HEADER_USER_ROLE)).isFalse();
+
+        UUID customerId = UUID.randomUUID();
+        String token = createToken(customerId, UserRole.CUSTOMER);
+        MockServerWebExchange authChat = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/v1/chat")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .build());
+        AtomicReference<ServerWebExchange> authForwarded = new AtomicReference<>();
+        filter.filter(authChat, ex -> {
+            authForwarded.set(ex);
+            return Mono.empty();
+        }).block();
+        assertThat(authForwarded.get().getRequest().getHeaders().getFirst(JwtAuthGlobalFilter.HEADER_USER_ID))
+                .isEqualTo(customerId.toString());
+        assertThat(authForwarded.get().getRequest().getHeaders().getFirst(JwtAuthGlobalFilter.HEADER_USER_ROLE))
+                .isEqualTo("CUSTOMER");
+    }
 }

@@ -33,6 +33,16 @@ spring:
       max-request-size: 50MB
 
 app:
+  services:
+    order-url: ${ORDER_SERVICE_URL:http://localhost:8083}
+  chat:
+    enabled: ${AI_CHAT_ENABLED:false}
+    base-url: ${AI_BASE_URL:http://localhost:8088}
+    model: ${AI_MODEL:qwen3.5-7b-instruct}
+    api-key: ${AI_API_KEY:}
+    timeout-seconds: ${AI_CHAT_TIMEOUT_SECONDS:30}
+    rate-limit-max: ${AI_CHAT_RATE_LIMIT_MAX:20}
+    rate-limit-window-minutes: ${AI_CHAT_RATE_LIMIT_WINDOW_MINUTES:10}
   s3:
     endpoint: ${S3_ENDPOINT:http://localhost:9000}
     access-key: ${S3_ACCESS_KEY}

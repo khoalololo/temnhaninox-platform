@@ -28,103 +28,167 @@ import { ToastService } from '../../../shared/components/toast/toast.component';
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <!-- Left Filter Sidebar -->
-        <aside class="lg:col-span-3 space-y-5">
-          <div class="industrial-card p-4 space-y-4">
+        <aside class="lg:col-span-3">
+          <div class="industrial-card p-4 space-y-4 lg:sticky lg:top-20">
             <div>
-              <label class="block text-xs font-semibold uppercase tracking-wider text-text-secondary mb-1.5">
+              <label class="block text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">
                 Tìm theo từ khóa / SKU
               </label>
-              <div class="flex gap-1.5">
-                <input
-                  type="text"
-                  [(ngModel)]="search"
-                  (keyup.enter)="applyFilters()"
-                  placeholder="VD: Inox 304, Laser..."
-                  class="industrial-input w-full px-2.5 py-1.5 text-xs"
-                />
+              <div class="flex items-stretch gap-1.5">
+                <div class="relative flex-1">
+                  <input
+                    type="text"
+                    [(ngModel)]="search"
+                    (keyup.enter)="applyFilters()"
+                    placeholder="VD: Inox 304, Laser..."
+                    class="industrial-input h-9 w-full pl-2.5 pr-7 text-xs"
+                  />
+                  @if (search) {
+                    <button
+                      type="button"
+                      (click)="search = ''; applyFilters()"
+                      aria-label="Xóa từ khóa"
+                      class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-text-muted hover:text-text-primary"
+                    >
+                      <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path d="M18 6 6 18M6 6l12 12" />
+                      </svg>
+                    </button>
+                  }
+                </div>
                 <button
                   type="button"
                   (click)="applyFilters()"
-                  appButton
-                  variant="secondary"
-                  size="sm"
+                  class="inline-flex h-9 shrink-0 items-center justify-center rounded-[6px] bg-surface-raised px-3.5 text-xs font-semibold text-text-primary transition-colors hover:bg-[#dce7dc] dark:hover:bg-surface"
                 >
                   Lọc
                 </button>
               </div>
             </div>
 
-            <div class="border-t border-border pt-3">
-              <div class="text-xs font-semibold uppercase tracking-wider text-text-secondary mb-2">
+            <div class="border-t border-border pt-3.5">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-2">
                 Hình thức đặt hàng
               </div>
-              <div class="space-y-1.5 text-xs text-text-primary">
-                <label class="flex items-center gap-2 cursor-pointer">
+              <div class="space-y-1 text-xs text-text-primary">
+                <label
+                  class="flex items-center gap-2.5 rounded-[6px] px-2 py-1.5 cursor-pointer transition-colors hover:bg-surface-raised"
+                  [class.bg-surface-raised]="selectedType === ''"
+                  [class.font-semibold]="selectedType === ''"
+                >
                   <input type="radio" name="ptype" [value]="''" [(ngModel)]="selectedType" (change)="applyFilters()" class="accent-accent" />
                   <span>Tất cả sản phẩm</span>
                 </label>
-                <label class="flex items-center gap-2 cursor-pointer">
+                <label
+                  class="flex items-center gap-2.5 rounded-[6px] px-2 py-1.5 cursor-pointer transition-colors hover:bg-surface-raised"
+                  [class.bg-surface-raised]="selectedType === 'CUSTOM_TEMPLATE'"
+                  [class.font-semibold]="selectedType === 'CUSTOM_TEMPLATE'"
+                >
                   <input type="radio" name="ptype" value="CUSTOM_TEMPLATE" [(ngModel)]="selectedType" (change)="applyFilters()" class="accent-accent" />
                   <span>Gia công theo kích thước (3D)</span>
                 </label>
-                <label class="flex items-center gap-2 cursor-pointer">
+                <label
+                  class="flex items-center gap-2.5 rounded-[6px] px-2 py-1.5 cursor-pointer transition-colors hover:bg-surface-raised"
+                  [class.bg-surface-raised]="selectedType === 'STANDARD_ITEM'"
+                  [class.font-semibold]="selectedType === 'STANDARD_ITEM'"
+                >
                   <input type="radio" name="ptype" value="STANDARD_ITEM" [(ngModel)]="selectedType" (change)="applyFilters()" class="accent-accent" />
                   <span>Hàng có sẵn giao ngay</span>
                 </label>
               </div>
             </div>
 
-            <div class="border-t border-border pt-3">
-              <div class="text-xs font-semibold uppercase tracking-wider text-text-secondary mb-2">
+            <div class="border-t border-border pt-3.5">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-2">
                 Danh mục vật liệu
               </div>
-              <div class="space-y-1 text-xs">
+              <nav aria-label="Danh mục vật liệu" class="space-y-1 text-xs">
                 <button
                   type="button"
                   (click)="selectCategory('')"
-                  class="catalog-category-button catalog-category-all"
+                  class="catalog-category-button catalog-category-all w-full"
                   [class.is-active]="selectedCategoryId === ''"
                 >
-                  Tất cả danh mục
+                  <svg viewBox="0 0 24 24" class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <rect x="3" y="3" width="7" height="7" rx="1" />
+                    <rect x="14" y="3" width="7" height="7" rx="1" />
+                    <rect x="3" y="14" width="7" height="7" rx="1" />
+                    <rect x="14" y="14" width="7" height="7" rx="1" />
+                  </svg>
+                  <span class="truncate">Tất cả danh mục</span>
                 </button>
+
                 @for (cat of categories(); track cat.id; let categoryIndex = $index) {
-                  <button
-                    type="button"
-                    (click)="selectCategory(cat.id)"
-                    class="catalog-category-button"
-                    [class.is-active]="selectedCategoryId === cat.id"
-                    [style.--category-hue]="categoryHue(categoryIndex)"
-                  >
-                    {{ cat.name }}
-                  </button>
-                  @for (sub of (cat.children || []); track sub.id) {
-                    <button
-                      type="button"
-                      (click)="selectCategory(sub.id)"
-                      class="catalog-category-button catalog-category-child"
-                      [class.is-active]="selectedCategoryId === sub.id"
-                      [style.--category-hue]="categoryHue(categoryIndex)"
-                    >
-                      <span class="mr-1 inline-flex align-middle text-text-muted" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 5v8a5 5 0 0 0 5 5h7m0 0-4-4m4 4-4 4" /></svg>
-                      </span>
-                      {{ sub.name }}
-                    </button>
-                  }
+                  <div class="space-y-0.5">
+                    <div class="catalog-category-row">
+                      <button
+                        type="button"
+                        (click)="selectCategory(cat.id)"
+                        class="catalog-category-button"
+                        [class.is-active]="selectedCategoryId === cat.id"
+                        [style.--category-hue]="categoryHue(categoryIndex)"
+                      >
+                        <span class="catalog-category-dot" aria-hidden="true"></span>
+                        <span class="truncate">{{ cat.name }}</span>
+                      </button>
+                      @if (cat.children && cat.children.length > 0) {
+                        <button
+                          type="button"
+                          (click)="toggleCategoryGroup(cat.id)"
+                          [attr.aria-expanded]="!isCategoryCollapsed(cat.id)"
+                          [attr.aria-label]="'Mở rộng hoặc thu gọn ' + cat.name"
+                          class="catalog-category-toggle"
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            class="h-3.5 w-3.5 transition-transform duration-150"
+                            [class.-rotate-90]="isCategoryCollapsed(cat.id)"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            aria-hidden="true"
+                          >
+                            <path d="m6 9 6 6 6-6" />
+                          </svg>
+                        </button>
+                      }
+                    </div>
+
+                    @if (cat.children && cat.children.length > 0 && !isCategoryCollapsed(cat.id)) {
+                      <div class="catalog-category-tree">
+                        @for (sub of cat.children; track sub.id) {
+                          <button
+                            type="button"
+                            (click)="selectCategory(sub.id)"
+                            class="catalog-category-button catalog-category-child"
+                            [class.is-active]="selectedCategoryId === sub.id"
+                            [style.--category-hue]="categoryHue(categoryIndex)"
+                          >
+                            <span class="catalog-category-dot" aria-hidden="true"></span>
+                            <span class="truncate">{{ sub.name }}</span>
+                          </button>
+                        }
+                      </div>
+                    }
+                  </div>
                 }
-              </div>
+              </nav>
             </div>
 
-            <button
-              type="button"
-              (click)="resetFilters()"
-              appButton
-              variant="secondary"
-              size="sm"
-              [fullWidth]="true"
-            >
-              Đặt lại bộ lọc
-            </button>
+            @if (hasActiveFilters()) {
+              <div class="border-t border-border pt-3">
+                <button
+                  type="button"
+                  (click)="resetFilters()"
+                  appButton
+                  variant="secondary"
+                  size="sm"
+                  [fullWidth]="true"
+                >
+                  Đặt lại bộ lọc
+                </button>
+              </div>
+            }
           </div>
         </aside>
 
@@ -185,6 +249,7 @@ export class ProductListComponent implements OnInit {
   readonly page = signal(0);
   readonly totalPages = signal(0);
   readonly totalElements = signal(0);
+  readonly collapsedCategories = signal<Set<string>>(new Set());
   private readonly toast = inject(ToastService);
   selectedCategoryId = '';
   selectedType: ProductType | '' = '';
@@ -192,6 +257,26 @@ export class ProductListComponent implements OnInit {
 
   categoryHue(index: number): number {
     return (28 + index * 137.508) % 360;
+  }
+
+  toggleCategoryGroup(categoryId: string): void {
+    this.collapsedCategories.update((set) => {
+      const next = new Set(set);
+      if (next.has(categoryId)) {
+        next.delete(categoryId);
+      } else {
+        next.add(categoryId);
+      }
+      return next;
+    });
+  }
+
+  isCategoryCollapsed(categoryId: string): boolean {
+    return this.collapsedCategories().has(categoryId);
+  }
+
+  hasActiveFilters(): boolean {
+    return !!(this.selectedCategoryId || this.selectedType || this.search.trim());
   }
 
   ngOnInit(): void {
