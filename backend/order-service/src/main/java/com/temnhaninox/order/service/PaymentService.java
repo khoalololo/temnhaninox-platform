@@ -17,6 +17,7 @@ import com.temnhaninox.order.entity.OrderStatusLog;
 import com.temnhaninox.order.entity.PaymentTransaction;
 import com.temnhaninox.order.repository.OrderRepository;
 import com.temnhaninox.order.repository.PaymentTransactionRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,10 +29,12 @@ import java.math.RoundingMode;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.text.Normalizer;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
@@ -42,6 +45,7 @@ public class PaymentService {
 
     private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final DateTimeFormatter VNPAY_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    private static final long DEFAULT_EXPIRE_MINUTES = 15L;
 
     private final OrderRepository orderRepository;
     private final PaymentTransactionRepository paymentTransactionRepository;
@@ -50,7 +54,21 @@ public class PaymentService {
     private final String vnpHashSecret;
     private final String vnpReturnUrl;
     private final String vnpPayUrl;
+    private final long vnpExpireMinutes;
 
+    public PaymentService(
+            OrderRepository orderRepository,
+            PaymentTransactionRepository paymentTransactionRepository,
+            TelegramNotificationService telegramNotificationService,
+            String vnpTmnCode,
+            String vnpHashSecret,
+            String vnpReturnUrl,
+            String vnpPayUrl) {
+        this(orderRepository, paymentTransactionRepository, telegramNotificationService,
+                vnpTmnCode, vnpHashSecret, vnpReturnUrl, vnpPayUrl, DEFAULT_EXPIRE_MINUTES);
+    }
+
+    @Autowired
     public PaymentService(
             OrderRepository orderRepository,
             PaymentTransactionRepository paymentTransactionRepository,
@@ -58,7 +76,8 @@ public class PaymentService {
             @Value("${app.vnpay.tmn-code}") String vnpTmnCode,
             @Value("${app.vnpay.hash-secret}") String vnpHashSecret,
             @Value("${app.vnpay.return-url:http://localhost:4200/payment/vnpay-return}") String vnpReturnUrl,
-            @Value("${app.vnpay.pay-url:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}") String vnpPayUrl) {
+            @Value("${app.vnpay.pay-url:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}") String vnpPayUrl,
+            @Value("${app.vnpay.expire-minutes:15}") long vnpExpireMinutes) {
         this.orderRepository = orderRepository;
         this.paymentTransactionRepository = paymentTransactionRepository;
         this.telegramNotificationService = telegramNotificationService;
@@ -66,6 +85,7 @@ public class PaymentService {
         this.vnpHashSecret = vnpHashSecret;
         this.vnpReturnUrl = vnpReturnUrl;
         this.vnpPayUrl = vnpPayUrl;
+        this.vnpExpireMinutes = vnpExpireMinutes > 0 ? vnpExpireMinutes : DEFAULT_EXPIRE_MINUTES;
     }
 
     @Transactional
@@ -132,12 +152,36 @@ public class PaymentService {
                                 : PaymentPhase.BALANCE_50;
         validatePaymentAllowed(order, phase);
 
-        BigDecimal amount = resolveVnpayAmount(order, phase, request.getAmount());
-        if (amount.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Payment amount must be greater than 0");
+        BigDecimal remainingForPhase = resolveRemainingForPhase(order, phase);
+        if (remainingForPhase.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+                    "Đơn hàng đã thanh toán đủ cho giai đoạn này");
         }
 
-        String txnRef = order.getOrderCode() + "-" + System.currentTimeMillis();
+        BigDecimal amount = resolveVnpayAmount(order, phase, request.getAmount());
+        if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Số tiền thanh toán phải lớn hơn 0");
+        }
+        if (amount.compareTo(remainingForPhase) > 0) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+                    "Số tiền thanh toán vượt quá số tiền còn lại của giai đoạn này");
+        }
+
+        Instant now = Instant.now();
+        Instant expiryCutoff = now.minus(vnpExpireMinutes, ChronoUnit.MINUTES);
+        for (PaymentTransaction existing : order.getPaymentTransactions()) {
+            if (existing.getPaymentMethod() == PaymentMethod.VNPAY_SANDBOX
+                    && existing.getStatus() == PaymentStatus.PENDING) {
+                Instant created = existing.getCreatedAt();
+                if (created == null || created.isAfter(expiryCutoff)) {
+                    throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+                            "Đơn hàng đang có giao dịch VNPAY chờ xử lý. Vui lòng hoàn tất hoặc đợi giao dịch hết hạn.");
+                }
+                existing.setStatus(PaymentStatus.FAILED);
+            }
+        }
+
+        String txnRef = generateUniqueTxnRef(order.getOrderCode());
 
         PaymentTransaction tx = PaymentTransaction.builder()
                 .paymentPhase(phase)
@@ -145,10 +189,14 @@ public class PaymentService {
                 .amount(amount)
                 .status(PaymentStatus.PENDING)
                 .transactionRef(txnRef)
+                .createdAt(now)
                 .build();
 
         order.addPaymentTransaction(tx);
         orderRepository.save(order);
+
+        LocalDateTime nowVn = LocalDateTime.now(VN_ZONE);
+        LocalDateTime expireVn = nowVn.plusMinutes(vnpExpireMinutes);
 
         Map<String, String> vnpParams = new TreeMap<>();
         vnpParams.put("vnp_Version", "2.1.0");
@@ -157,12 +205,13 @@ public class PaymentService {
         vnpParams.put("vnp_Amount", String.valueOf(amount.multiply(BigDecimal.valueOf(100)).longValue()));
         vnpParams.put("vnp_CurrCode", "VND");
         vnpParams.put("vnp_TxnRef", txnRef);
-        vnpParams.put("vnp_OrderInfo", "Thanh toan don hang " + order.getOrderCode());
+        vnpParams.put("vnp_OrderInfo", sanitizeOrderInfo("Thanh toan don hang " + order.getOrderCode()));
         vnpParams.put("vnp_OrderType", "other");
         vnpParams.put("vnp_Locale", "vn");
         vnpParams.put("vnp_ReturnUrl", vnpReturnUrl);
-        vnpParams.put("vnp_IpAddr", (clientIp != null && !clientIp.isBlank()) ? clientIp : "127.0.0.1");
-        vnpParams.put("vnp_CreateDate", LocalDateTime.now(VN_ZONE).format(VNPAY_DATE_FORMAT));
+        vnpParams.put("vnp_IpAddr", normalizeClientIp(clientIp));
+        vnpParams.put("vnp_CreateDate", nowVn.format(VNPAY_DATE_FORMAT));
+        vnpParams.put("vnp_ExpireDate", expireVn.format(VNPAY_DATE_FORMAT));
 
         String query = buildQueryString(vnpParams);
         String secureHash = hmacSha512(vnpHashSecret, query);
@@ -180,24 +229,25 @@ public class PaymentService {
     @Transactional
     public VnpayReturnResponse handleVnpayReturn(Map<String, String> params) {
         if (params == null || params.isEmpty()) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Missing VNPAY callback parameters");
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Thiếu tham số phản hồi từ VNPAY");
         }
         verifySignature(params);
         PaymentTransaction tx = findTransaction(params);
         applyVnpayResult(tx, params);
         Order order = tx.getOrder();
+        String responseCode = params.getOrDefault("vnp_ResponseCode", "");
         return VnpayReturnResponse.builder()
                 .verified(tx.getStatus() == PaymentStatus.VERIFIED)
                 .orderId(order.getId())
                 .orderCode(order.getOrderCode())
                 .transactionRef(tx.getTransactionRef())
-                .responseCode(params.getOrDefault("vnp_ResponseCode", ""))
+                .responseCode(responseCode)
                 .paymentStatus(tx.getStatus())
                 .orderStatus(order.getStatus())
                 .amount(tx.getAmount())
                 .message(tx.getStatus() == PaymentStatus.VERIFIED
-                        ? "VNPAY payment verified successfully"
-                        : "VNPAY payment failed or cancelled")
+                        ? "Thanh toán VNPAY thành công."
+                        : resolveVietnameseFailureMessage(responseCode))
                 .build();
     }
 
@@ -241,6 +291,10 @@ public class PaymentService {
         String receivedHash = params.get("vnp_SecureHash");
         if (receivedHash == null || receivedHash.isBlank()) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Missing vnp_SecureHash");
+        }
+        String receivedTmnCode = params.get("vnp_TmnCode");
+        if (receivedTmnCode != null && !receivedTmnCode.isBlank() && !vnpTmnCode.equals(receivedTmnCode)) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Invalid vnp_TmnCode");
         }
         Map<String, String> sortedParams = new TreeMap<>();
         for (Map.Entry<String, String> entry : params.entrySet()) {
@@ -288,8 +342,11 @@ public class PaymentService {
             return;
         }
         Order order = tx.getOrder();
-        boolean isSuccess = "00".equals(params.getOrDefault("vnp_ResponseCode", ""))
-                && amountMatches(tx, params);
+        String responseCode = params.getOrDefault("vnp_ResponseCode", "");
+        String txnStatus = params.get("vnp_TransactionStatus");
+        boolean statusOk = "00".equals(responseCode)
+                && (txnStatus == null || txnStatus.isBlank() || "00".equals(txnStatus));
+        boolean isSuccess = statusOk && amountMatches(tx, params);
         if (isSuccess) {
             tx.setStatus(PaymentStatus.VERIFIED);
             tx.setVerifiedAt(Instant.now());
@@ -345,10 +402,7 @@ public class PaymentService {
         }
     }
 
-    private BigDecimal resolveVnpayAmount(Order order, PaymentPhase phase, BigDecimal requestedAmount) {
-        if (requestedAmount != null) {
-            return requestedAmount.setScale(2, RoundingMode.HALF_UP);
-        }
+    private BigDecimal resolveRemainingForPhase(Order order, PaymentPhase phase) {
         if (phase == PaymentPhase.DEPOSIT_50) {
             return order.getDepositRequiredAmount().subtract(order.getPaidAmount())
                     .max(BigDecimal.ZERO)
@@ -357,6 +411,72 @@ public class PaymentService {
         return order.getTotalAmount().subtract(order.getPaidAmount())
                 .max(BigDecimal.ZERO)
                 .setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal resolveVnpayAmount(Order order, PaymentPhase phase, BigDecimal requestedAmount) {
+        if (requestedAmount != null) {
+            return requestedAmount.setScale(2, RoundingMode.HALF_UP);
+        }
+        return resolveRemainingForPhase(order, phase);
+    }
+
+    private static String generateUniqueTxnRef(String orderCode) {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        return orderCode + "-" + System.currentTimeMillis() + "-" + suffix;
+    }
+
+    static String normalizeClientIp(String clientIp) {
+        if (clientIp == null || clientIp.isBlank()) {
+            return "127.0.0.1";
+        }
+        String trimmed = clientIp.trim();
+        if ("::1".equals(trimmed) || "0:0:0:0:0:0:0:1".equals(trimmed)) {
+            return "127.0.0.1";
+        }
+        if (trimmed.startsWith("::ffff:")) {
+            trimmed = trimmed.substring(7);
+        }
+        if (trimmed.contains(":")) {
+            return "127.0.0.1";
+        }
+        return trimmed;
+    }
+
+    static String sanitizeOrderInfo(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "Thanh toan don hang";
+        }
+        String normalized = Normalizer.normalize(raw, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .replace('đ', 'd')
+                .replace('Đ', 'D')
+                .replaceAll("[^a-zA-Z0-9\\s-]", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (normalized.isEmpty()) {
+            return "Thanh toan don hang";
+        }
+        return normalized.length() > 255 ? normalized.substring(0, 255) : normalized;
+    }
+
+    static String resolveVietnameseFailureMessage(String responseCode) {
+        if (responseCode == null || responseCode.isBlank()) {
+            return "Giao dịch thanh toán VNPAY không thành công. Vui lòng thử lại.";
+        }
+        return switch (responseCode) {
+            case "07" -> "Trừ tiền thành công nhưng giao dịch bị nghi ngờ bất thường. Vui lòng liên hệ bộ phận hỗ trợ.";
+            case "09" -> "Giao dịch không thành công: Thẻ hoặc tài khoản chưa đăng ký dịch vụ InternetBanking tại ngân hàng.";
+            case "10" -> "Giao dịch không thành công: Xác thực thông tin thẻ/tài khoản không đúng quá 3 lần.";
+            case "11" -> "Giao dịch không thành công: Đã hết hạn chờ thanh toán. Vui lòng thực hiện lại giao dịch.";
+            case "12" -> "Giao dịch không thành công: Thẻ hoặc tài khoản của bạn đang bị khóa.";
+            case "13" -> "Giao dịch không thành công: Nhập sai mật khẩu xác thực giao dịch (OTP). Vui lòng thử lại.";
+            case "24" -> "Bạn đã hủy giao dịch thanh toán trên VNPAY. Bạn có thể thử thanh toán lại.";
+            case "51" -> "Giao dịch không thành công: Tài khoản không đủ số dư để thực hiện giao dịch.";
+            case "65" -> "Giao dịch không thành công: Tài khoản đã vượt quá hạn mức giao dịch trong ngày.";
+            case "75" -> "Ngân hàng thanh toán đang bảo trì. Vui lòng thử lại sau.";
+            case "79" -> "Giao dịch không thành công: Nhập sai mật khẩu thanh toán quá số lần quy định.";
+            default -> "Giao dịch thanh toán VNPAY không thành công (mã lỗi: " + responseCode + "). Vui lòng thử lại.";
+        };
     }
 
     private void validatePaymentAllowed(Order order, PaymentPhase phase) {

@@ -52,6 +52,9 @@ class AdminOrderServiceTest {
     @Mock
     private PaymentTransactionRepository paymentTransactionRepository;
 
+    @Mock
+    private TelegramNotificationService telegramNotificationService;
+
     @InjectMocks
     private AdminOrderService adminOrderService;
 
@@ -363,6 +366,19 @@ class AdminOrderServiceTest {
         assertThat(summary.getInProductionCount()).isEqualTo(7L);
         assertThat(summary.getVatPendingCount()).isEqualTo(2L);
         assertThat(summary.getMonthlyRevenue()).isEqualByComparingTo("15500000.00");
+    }
+
+    @Test
+    void updateOrderStatus_toReadyForDelivery_sendsTelegramNotification() {
+        Order order = baseOrder(OrderStatus.IN_PRODUCTION, OrderType.CUSTOM_QUOTE_ORDER, false);
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        AdminUpdateOrderStatusRequest request = new AdminUpdateOrderStatusRequest();
+        request.setTargetStatus(OrderStatus.READY_FOR_DELIVERY);
+        adminOrderService.updateOrderStatus(adminId, orderId, request);
+
+        verify(telegramNotificationService).notifyOrderReadyForDelivery(order);
     }
 
     private Order baseOrder(OrderStatus status, OrderType orderType, boolean requiresVat) {

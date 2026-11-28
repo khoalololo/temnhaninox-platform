@@ -29,6 +29,7 @@ spring:
         format_sql: false
 
 app:
+  frontend-url: ${FRONTEND_URL:http://localhost:4200}
   services:
     catalog-url: ${CATALOG_SERVICE_URL:http://localhost:8082}
   vnpay:
@@ -36,6 +37,12 @@ app:
     hash-secret: ${VNPAY_HASH_SECRET}
     return-url: ${VNPAY_RETURN_URL:http://localhost:4200/payment/vnpay-return}
     pay-url: ${VNPAY_PAY_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+    expire-minutes: ${VNPAY_EXPIRE_MINUTES:15}
   telegram:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
     chat-id: ${TELEGRAM_CHAT_ID:}
+    digest:
+      enabled: ${TELEGRAM_DIGEST_ENABLED:true}
+      cron: ${TELEGRAM_DIGEST_CRON:0 0 8 * * *}
+      zone: ${TELEGRAM_DIGEST_ZONE:Asia/Ho_Chi_Minh}
+      stale-days: ${TELEGRAM_DIGEST_STALE_DAYS:3}

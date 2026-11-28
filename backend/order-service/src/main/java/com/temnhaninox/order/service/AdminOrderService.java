@@ -51,6 +51,7 @@ public class AdminOrderService {
 
     private final OrderRepository orderRepository;
     private final PaymentTransactionRepository paymentTransactionRepository;
+    private final TelegramNotificationService telegramNotificationService;
 
     @Transactional(readOnly = true)
     public PageResponse<OrderSummaryResponse> getAdminOrders(
@@ -246,6 +247,9 @@ public class AdminOrderService {
                 .build());
 
         Order savedOrder = orderRepository.save(order);
+        if (target == OrderStatus.READY_FOR_DELIVERY) {
+            telegramNotificationService.notifyOrderReadyForDelivery(savedOrder);
+        }
         return OrderMapper.toOrderDetailResponse(savedOrder);
     }
 

@@ -57,6 +57,8 @@ class JwtAuthGlobalFilterTest {
                 MockServerHttpRequest.post("/api/v1/auth/login").build());
         MockServerWebExchange vnpayReq = MockServerWebExchange.from(
                 MockServerHttpRequest.get("/api/v1/payments/vnpay-return").build());
+        MockServerWebExchange vnpayIpnReq = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/payments/vnpay-ipn").build());
 
         GatewayFilterChain passThroughChain = exchange -> Mono.empty();
 
@@ -64,11 +66,13 @@ class JwtAuthGlobalFilterTest {
         filter.filter(quoteReq, passThroughChain).block();
         filter.filter(loginReq, passThroughChain).block();
         filter.filter(vnpayReq, passThroughChain).block();
+        filter.filter(vnpayIpnReq, passThroughChain).block();
 
         assertThat(catalogReq.getResponse().getStatusCode()).isNull();
         assertThat(quoteReq.getResponse().getStatusCode()).isNull();
         assertThat(loginReq.getResponse().getStatusCode()).isNull();
         assertThat(vnpayReq.getResponse().getStatusCode()).isNull();
+        assertThat(vnpayIpnReq.getResponse().getStatusCode()).isNull();
     }
 
     @Test

@@ -37,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -202,6 +203,7 @@ class OrderServiceTest {
         assertThat(response.getStatus()).isEqualTo(OrderStatus.AWAITING_DEPOSIT);
         assertThat(response.getTotalAmount()).isEqualByComparingTo("100000.00");
         assertThat(response.getDepositRequiredAmount()).isEqualByComparingTo("100000.00");
+        verify(telegramNotificationService).notifyNewStandardOrder(any(Order.class));
     }
 
     @Test
@@ -296,5 +298,35 @@ class OrderServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(ErrorCode.VALIDATION_ERROR);
+    }
+
+    @Test
+    void cancelOrder_inQuotePending_cancelsAndNotifiesTelegram() {
+        UUID orderId = UUID.randomUUID();
+        Order order = Order.builder()
+                .id(orderId)
+                .orderCode("TNI-20261128-0005")
+                .customerId(customerId)
+                .orderType(OrderType.CUSTOM_QUOTE_ORDER)
+                .status(OrderStatus.QUOTE_PENDING)
+                .recipientName("Nguyen Van A")
+                .recipientPhone("0901234567")
+                .shippingAddress("123 Le Loi")
+                .subtotalAmount(new BigDecimal("1000000.00"))
+                .totalAmount(new BigDecimal("1000000.00"))
+                .depositRequiredAmount(new BigDecimal("500000.00"))
+                .paidAmount(BigDecimal.ZERO)
+                .items(new ArrayList<>())
+                .paymentTransactions(new ArrayList<>())
+                .statusLogs(new ArrayList<>())
+                .build();
+
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OrderDetailResponse response = orderService.cancelOrder(customerId, orderId, "Đổi ý");
+
+        assertThat(response.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        verify(telegramNotificationService).notifyOrderCancelledByCustomer(order);
     }
 }

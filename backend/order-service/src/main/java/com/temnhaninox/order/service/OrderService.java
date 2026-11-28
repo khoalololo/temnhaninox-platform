@@ -231,6 +231,8 @@ public class OrderService {
 
         if (orderType == OrderType.CUSTOM_QUOTE_ORDER) {
             telegramNotificationService.notifyNewCustomQuote(savedOrder);
+        } else {
+            telegramNotificationService.notifyNewStandardOrder(savedOrder);
         }
 
         return OrderMapper.toCustomerOrderDetailResponse(savedOrder);
@@ -316,6 +318,7 @@ public class OrderService {
                 .build());
 
         Order savedOrder = orderRepository.save(order);
+        telegramNotificationService.notifyOrderCancelledByCustomer(savedOrder);
         return OrderMapper.toCustomerOrderDetailResponse(savedOrder);
     }
 

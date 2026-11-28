@@ -23,6 +23,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
@@ -340,5 +342,144 @@ class PaymentServiceTest {
 
         assertThat(r.isVerified()).isFalse();
         assertThat(order.getPaidAmount()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void createVnpayUrl_includesExpireDateInGmt7_andNormalizesIpv6() {
+        Order order = awaitingDepositOrder();
+        order.setOrderType(OrderType.CUSTOM_QUOTE_ORDER);
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        VnpayCreateUrlRequest request = VnpayCreateUrlRequest.builder()
+                .orderId(orderId)
+                .paymentPhase(PaymentPhase.DEPOSIT_50)
+                .build();
+
+        VnpayCreateUrlResponse response = paymentService.createVnpayUrl(customerId, request, "0:0:0:0:0:0:0:1");
+
+        assertThat(response.getPaymentUrl()).contains("vnp_CreateDate=");
+        assertThat(response.getPaymentUrl()).contains("vnp_ExpireDate=");
+        assertThat(response.getPaymentUrl()).contains("vnp_IpAddr=127.0.0.1");
+        assertThat(response.getPaymentUrl()).contains("vnp_Locale=vn");
+        assertThat(response.getPaymentUrl()).contains("vnp_OrderInfo=Thanh+toan+don+hang+TNI-20261124-0003");
+        assertThat(PaymentService.sanitizeOrderInfo("Thanh toán đơn hàng #01")).isEqualTo("Thanh toan don hang 01");
+    }
+
+    @Test
+    void createVnpayUrl_rejectsWhenActivePendingTransactionExists() {
+        Order order = awaitingDepositOrder();
+        order.setOrderType(OrderType.CUSTOM_QUOTE_ORDER);
+        PaymentTransaction activePending = pendingTx(order, "REF-ACTIVE");
+        activePending.setCreatedAt(Instant.now().minus(2, ChronoUnit.MINUTES));
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+
+        VnpayCreateUrlRequest request = VnpayCreateUrlRequest.builder()
+                .orderId(orderId)
+                .paymentPhase(PaymentPhase.DEPOSIT_50)
+                .build();
+
+        assertThatThrownBy(() -> paymentService.createVnpayUrl(customerId, request, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("đang có giao dịch VNPAY chờ xử lý");
+    }
+
+    @Test
+    void createVnpayUrl_rejectsWhenPhaseAlreadyPaidEvenWithExplicitAmount() {
+        Order order = awaitingDepositOrder();
+        order.setOrderType(OrderType.CUSTOM_QUOTE_ORDER);
+        order.setPaidAmount(new BigDecimal("500000.00"));
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+
+        VnpayCreateUrlRequest request = VnpayCreateUrlRequest.builder()
+                .orderId(orderId)
+                .paymentPhase(PaymentPhase.DEPOSIT_50)
+                .amount(new BigDecimal("500000.00"))
+                .build();
+
+        assertThatThrownBy(() -> paymentService.createVnpayUrl(customerId, request, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("đã thanh toán đủ");
+    }
+
+    @Test
+    void createVnpayUrl_allowsRetryAfterFailedOrExpiredTransaction_withNewTxnRef() {
+        Order order = awaitingDepositOrder();
+        order.setOrderType(OrderType.CUSTOM_QUOTE_ORDER);
+        PaymentTransaction failedTx = pendingTx(order, "REF-FAILED-1");
+        failedTx.setStatus(PaymentStatus.FAILED);
+        failedTx.setCreatedAt(Instant.now().minus(1, ChronoUnit.MINUTES));
+
+        PaymentTransaction expiredTx = pendingTx(order, "REF-EXPIRED-1");
+        expiredTx.setCreatedAt(Instant.now().minus(20, ChronoUnit.MINUTES));
+
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        VnpayCreateUrlRequest request = VnpayCreateUrlRequest.builder()
+                .orderId(orderId)
+                .paymentPhase(PaymentPhase.DEPOSIT_50)
+                .build();
+
+        VnpayCreateUrlResponse retryResponse = paymentService.createVnpayUrl(customerId, request, "127.0.0.1");
+
+        assertThat(expiredTx.getStatus()).isEqualTo(PaymentStatus.FAILED);
+        assertThat(retryResponse.getTransactionRef()).isNotEqualTo("REF-FAILED-1");
+        assertThat(retryResponse.getTransactionRef()).isNotEqualTo("REF-EXPIRED-1");
+        assertThat(order.getPaymentTransactions()).hasSize(3);
+    }
+
+    @Test
+    void handleVnpayReturn_cancelledCode24_andSuspiciousCode07_returnVietnameseMessages() {
+        Order order = awaitingDepositOrder();
+        PaymentTransaction tx24 = pendingTx(order, "REF-24");
+        when(paymentTransactionRepository.findByTransactionRef("REF-24")).thenReturn(Optional.of(tx24));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        VnpayReturnResponse res24 = paymentService.handleVnpayReturn(signed("REF-24", "50000000", "24"));
+        assertThat(res24.isVerified()).isFalse();
+        assertThat(res24.getPaymentStatus()).isEqualTo(PaymentStatus.FAILED);
+        assertThat(res24.getOrderStatus()).isEqualTo(OrderStatus.AWAITING_DEPOSIT);
+        assertThat(res24.getResponseCode()).isEqualTo("24");
+        assertThat(res24.getMessage()).contains("hủy giao dịch");
+
+        PaymentTransaction tx07 = pendingTx(order, "REF-07");
+        when(paymentTransactionRepository.findByTransactionRef("REF-07")).thenReturn(Optional.of(tx07));
+        VnpayReturnResponse res07 = paymentService.handleVnpayReturn(signed("REF-07", "50000000", "07"));
+        assertThat(res07.isVerified()).isFalse();
+        assertThat(res07.getPaymentStatus()).isEqualTo(PaymentStatus.FAILED);
+        assertThat(res07.getMessage()).contains("nghi ngờ");
+    }
+
+    @Test
+    void ipn_returns02WhenTransactionAlreadyFailedOrVerified() {
+        Order order = awaitingDepositOrder();
+        PaymentTransaction tx = pendingTx(order, "REF-DONE");
+        tx.setStatus(PaymentStatus.FAILED);
+        when(paymentTransactionRepository.findByTransactionRef("REF-DONE")).thenReturn(Optional.of(tx));
+
+        Map<String, String> res = paymentService.handleVnpayIpn(signed("REF-DONE", "50000000", "24"));
+        assertThat(res).containsEntry("RspCode", "02");
+        assertThat(order.getPaidAmount()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void browserReturnFirst_thenIpn_secondIsNoOpAndPaidOnce() {
+        Order order = awaitingDepositOrder();
+        PaymentTransaction tx = pendingTx(order, "REF-BOTH-1");
+        when(paymentTransactionRepository.findByTransactionRef("REF-BOTH-1")).thenReturn(Optional.of(tx));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Map<String, String> params = signed("REF-BOTH-1", "50000000", "00");
+
+        VnpayReturnResponse ret = paymentService.handleVnpayReturn(params);
+        assertThat(ret.isVerified()).isTrue();
+        assertThat(order.getPaidAmount()).isEqualByComparingTo("500000.00");
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.IN_PRODUCTION);
+
+        Map<String, String> ipn = paymentService.handleVnpayIpn(params);
+        assertThat(ipn).containsEntry("RspCode", "02");
+        assertThat(order.getPaidAmount()).isEqualByComparingTo("500000.00");
+        assertThat(order.getStatusLogs()).hasSize(1);
     }
 }

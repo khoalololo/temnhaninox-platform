@@ -125,8 +125,8 @@ export interface SubmitPaymentProofRequest {
 
 export interface VnpayCreateUrlRequest {
   orderId: string;
-  paymentPhase: PaymentPhase;
-  amount: number;
+  paymentPhase?: PaymentPhase;
+  amount?: number;
 }
 
 export interface VnpayCreateUrlResponse {

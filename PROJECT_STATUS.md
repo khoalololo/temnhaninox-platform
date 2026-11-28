@@ -2,7 +2,7 @@
 
 ## Current Phase: Phase 5 (End-to-End Integration & Verification) - all feature phases written; verification in progress
 
-**Last updated: 2026-11-28.** The latest frontend changes build successfully with `npm run build`; `git diff --check` passes. Backend tests were not run for the current uncompiled changes because Maven and `backend/mvnw.cmd` are unavailable in this environment. Owner-confirmed historical verification remains: `mvn test` passed on all modules through Phases B/E/F, and Google sign-in works. Still pending: `node scripts/e2e-smoke.mjs`, `docker compose up --build`, manual UC-01 and UC-03-UC-16, and backend verification for current Phase G changes. See `docs/feature_completion_plan.md` for implementation details and open questions.
+**Last updated: 2026-11-28.** Both backend and frontend builds/tests pass on the current worktree: `mvn -f backend/pom.xml test` passes across all 6 Maven modules (105 tests total: 6 `api-gateway`, 18 `auth-service`, 16 `catalog-pricing-service`, 65 `order-service`; 0 failures/errors/skipped) and `npm --prefix frontend run build` passes. VNPAY sandbox hardening (`feature/vnpay-hardening`) and Telegram ops alerts + daily digest (`feature/telegram-ops`) are now implemented with unit tests and setup runbooks (`docs/vnpay-sandbox-runbook.md`, `docs/telegram-setup.md`). Still pending (require running services / external credentials / manual browser pass): `node scripts/e2e-smoke.mjs`, `docker compose up --build`, manual UC-01 and UC-03–UC-16, live VNPAY sandbox + Telegram verification, and future Phases J–K (AI chatbot, enhanced 3D quote builder). See `docs/feature_completion_plan.md` for details.
 
 **Recent work summary (2026-11-27 to 2026-11-28):** Fixed private payment-proof viewing through an admin-authorized API stream and gateway route. Tightened payment verification so an individual bank-transfer receipt is required, VNPAY transactions cannot be manually changed, and verifying one transaction does not approve sibling transactions. Added total unit quantity to order summaries. Refined responsive admin order/payment inspection and the no-horizontal-scroll Kanban while preserving transition and payment guards. Refreshed storefront/admin navigation, theme/account controls, product editing and image ordering, product detail galleries, quantity controls, account/cart/order views, and quote-builder/3D preview readability. The 3D workspace now has more vertical space and frames models according to the selected dimensions while preserving proportions. Standardized square solid-fill tags and filled action buttons, with distinct semantic colors and individually varied catalog category colors. Product shape metadata is not currently modeled, so the preview remains rectangular until catalog and pricing contracts define supported shapes. See Phase G in `docs/feature_completion_plan.md` for implementation details and remaining verification.
 
@@ -131,11 +131,29 @@
 - [ ] Verify UC-13 (Kanban drag-and-drop in a real browser), UC-14, UC-15, UC-16 and visually review latest no-scroll layout at desktop/tablet/mobile sizes
 - [ ] Open: customer-visible progress note separate from the internal worker note (backend change in order-service); Kanban has no touch drag (use buttons on phones)
 
-### Phase H: Customer progress note, VNPAY/Telegram wiring (branch `feature/customer-note-and-ops`) [WRITTEN — backend NOT compiled]
+### Phase H: Customer progress note & VNPAY sandbox hardening (`feature/customer-note-and-ops` + `feature/vnpay-hardening`) [IMPLEMENTED & UNIT-TESTED]
 - [x] Internal worker note vs customer-visible progress note split (order-service Flyway `V2__customer_progress_note.sql`, entity/DTO/mapper, admin inputs, customer display); the customer API no longer returns the internal note (+3 tests)
-- [x] Telegram alert when VNPAY confirms a payment (`notifyPaymentConfirmed`)
-- [x] `VNPAY_RETURN_URL` / `VNPAY_PAY_URL` passed through docker-compose and `.env.example`
-- [ ] `mvn test -pl order-service` (new tests: `OrderMapperVisibilityTest`, `AdminOrderServiceTest`), then start the service so Flyway applies V2
-- [ ] VNPAY sandbox run (needs merchant credentials + public IPN URL), Telegram bot token/chat id
-- [ ] Future: AI chatbot, enhanced 3D quote builder (see plan section 6)
+- [x] VNPAY spec & safety hardening (`PaymentService`, `PaymentController`, `vnpay-return.component.ts`): `vnp_ExpireDate` in GMT+7 (15 min default), unique `vnp_TxnRef` per attempt, IPv4 `vnp_IpAddr` normalization, ASCII `vnp_OrderInfo` sanitization, `vnp_TmnCode` + `vnp_TransactionStatus` checks, Vietnamese response-code messages (`00`/`07`/`09`–`13`/`24`/`51`/`65`/`75`/`79`), double-payment rejection while active `PENDING` or already paid, retry button on `/payment/vnpay-return` creating a new `txnRef`
+- [x] Unit tests for every IPN `RspCode` (`00`/`01`/`02`/`04`/`97`), expiry/cancel (`24`), retry with new `txnRef`, and browser-return + IPN idempotency (`PaymentServiceTest`: 17 tests; `JwtAuthGlobalFilterTest`: 6 tests)
+- [x] `scripts/e2e-smoke.mjs` extended with `ADMIN` `403`, active-`PENDING` `400`, cancel (`24`) + retry, IPN `01`/`04`/`97`/`00`/`02`, and post-payment lock checks
+- [x] `docs/vnpay-sandbox-runbook.md` added (sandbox credentials, `cloudflared`/`ngrok` IPN tunnel, `infra/.env`, NCB test card, 6-step manual checklist)
+- [ ] Live VNPAY sandbox run against `sandbox.vnpayment.vn` (needs merchant `VNPAY_TMN_CODE`/`VNPAY_HASH_SECRET` + public IPN tunnel)
+
+### Phase I: Telegram Operations Alerts & Daily Digest (`feature/telegram-ops`) [IMPLEMENTED & UNIT-TESTED]
+- [x] Outbound Vietnamese alerts in `TelegramNotificationService`: new custom quote, new standard (`DIRECT_STORE_ORDER`) order, customer cancellation, order reaching `READY_FOR_DELIVERY`, payment proof submitted, and VNPAY confirmation
+- [x] HTML-escaped messages (`parse_mode=HTML`), VND formatted `1.250.000 đ`, deep links to `{FRONTEND_URL}/admin?order=<id>` (`FRONTEND_URL` wired into `order-service`, `infra/docker-compose.yml`, `infra/.env.example`), no phone numbers added beyond existing custom-quote alert, bot token scrubbed from error logs
+- [x] `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)` via `TelegramMessageDispatcher` + `@Async` so failed/rolled-back transactions never trigger alerts and Telegram errors never break business transactions
+- [x] `@Scheduled` daily digest (`08:00 Asia/Ho_Chi_Minh`, configurable `TELEGRAM_DIGEST_CRON`, toggleable via `TELEGRAM_DIGEST_ENABLED`) for orders stuck > 3 days in `QUOTE_PENDING`, `AWAITING_DEPOSIT`, or `PROTOTYPING` (skips when empty)
+- [x] Unit tests (`TelegramNotificationServiceTest`: 7 tests with mocked `RestClient.Builder`/`RestClient`, plus `OrderServiceTest` 7 tests and `AdminOrderServiceTest` 15 tests)
+- [x] `docs/telegram-setup.md` added (BotFather, `getUpdates`, group vs private chat, env vars, test `curl`)
+- [ ] Live Telegram Bot verification (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` in `infra/.env`)
+- [ ] Future: Phase J (AI chatbot), Phase K (enhanced 3D quote builder) — see `docs/feature_completion_plan.md` Section 6
+
+### Manual / Owner Checklist (Pending External Credentials, Decisions, or Browser Pass)
+- [ ] **Git branch / commit:** Review uncommitted worktree changes (currently on `feature/telegram-ops`, branched from `main` at `b020e78` — includes both `feature/vnpay-hardening` and `feature/telegram-ops`) and commit/merge to `main` when ready.
+- [ ] **Docker & E2E smoke:** Run `docker compose -f infra/docker-compose.yml up --build` (verify Flyway `V1`/`V2`, SeaweedFS buckets `design-files`/`product-images`/`payment-proofs`), then run `node scripts/e2e-smoke.mjs` (and `CHECK_DIRECT=1`).
+- [ ] **VNPAY live sandbox:** Obtain `VNPAY_TMN_CODE` + `VNPAY_HASH_SECRET`, start a `cloudflared`/`ngrok` tunnel to port `8080`, set `VNPAY_*` in `infra/.env`, and run the 6-step checklist in `docs/vnpay-sandbox-runbook.md`.
+- [ ] **Telegram live bot:** Create bot with `@BotFather`, fetch `TELEGRAM_CHAT_ID` via `getUpdates`, set `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` in `infra/.env`, and test with the `curl` command in `docs/telegram-setup.md`.
+- [ ] **Owner business rules:** Enter actual đ/m² for Mica / Decal in Admin -> Định giá -> Giá theo vật liệu; confirm whether the `×5` thick-metal (> 1 mm) multiplier and any 3D shape/hole/mounting add-ons are final.
+- [ ] **Manual UI acceptance:** Verify UC-01 (Mailpit password reset) and UC-03–UC-16 (desktop + `375px` mobile, Kanban drag-and-drop, private payment-proof preview).
 

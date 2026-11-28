@@ -45,15 +45,39 @@ import { ButtonDirective } from '../../shared/components/button/button.component
             }
           </div>
 
-          <div class="pt-2">
-            @if (result()!.orderId) {
-              <a
-                [routerLink]="['/account/orders', result()!.orderId]"
+          @if (!result()!.verified && result()!.responseCode) {
+            <div class="text-xs font-mono text-danger">
+              Mã phản hồi VNPAY: {{ result()!.responseCode }}
+            </div>
+          }
+
+          @if (retryError()) {
+            <div class="p-2.5 rounded-[6px] border border-danger/50 bg-danger/10 text-xs text-danger">
+              {{ retryError() }}
+            </div>
+          }
+
+          <div class="pt-2 flex flex-wrap items-center justify-center gap-3">
+            @if (!result()!.verified && result()!.orderId) {
+              <button
+                type="button"
+                (click)="retryPayment()"
+                [disabled]="retrying()"
                 appButton
                 variant="primary"
                 size="md"
               >
-                Quay lại chi tiết đơn hàng
+                {{ retrying() ? 'Đang tạo liên kết...' : 'Thử thanh toán lại qua VNPAY' }}
+              </button>
+            }
+            @if (result()!.orderId) {
+              <a
+                [routerLink]="['/account/orders', result()!.orderId]"
+                appButton
+                [variant]="result()!.verified ? 'primary' : 'secondary'"
+                size="md"
+              >
+                {{ result()!.verified ? 'Quay lại chi tiết đơn hàng' : 'Xem chi tiết đơn hàng' }}
                 <svg viewBox="0 0 24 24" class="ml-1 inline h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 12h14m0 0-6-6m6 6-6 6" /></svg>
               </a>
             } @else {
@@ -77,6 +101,8 @@ export class VnpayReturnComponent implements OnInit {
   private readonly orderApi = inject(OrderApiService);
 
   readonly loading = signal(true);
+  readonly retrying = signal(false);
+  readonly retryError = signal<string | null>(null);
   readonly result = signal<VnpayReturnResponse | null>(null);
 
   ngOnInit(): void {
@@ -99,6 +125,30 @@ export class VnpayReturnComponent implements OnInit {
           verified: false,
           message: err?.error?.message || 'Lỗi xác thực chữ ký VNPAY.',
         });
+      },
+    });
+  }
+
+  retryPayment(): void {
+    const orderId = this.result()?.orderId;
+    if (!orderId || this.retrying()) return;
+    this.retrying.set(true);
+    this.retryError.set(null);
+
+    this.orderApi.createVnpayUrl({ orderId }).subscribe({
+      next: (res) => {
+        this.retrying.set(false);
+        if (res.success && res.data?.paymentUrl) {
+          window.location.href = res.data.paymentUrl;
+        } else {
+          this.retryError.set('Không thể tạo liên kết thanh toán VNPAY mới.');
+        }
+      },
+      error: (err) => {
+        this.retrying.set(false);
+        this.retryError.set(
+          err?.error?.message || 'Không thể tạo giao dịch mới. Vui lòng quay lại chi tiết đơn hàng để thử lại.'
+        );
       },
     });
   }

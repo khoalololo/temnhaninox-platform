@@ -216,19 +216,50 @@ async function main() {
     check('standard checkout goes straight to AWAITING_DEPOSIT', co.data?.status === 'AWAITING_DEPOSIT', `HTTP ${co.status} ${co.data?.status ?? co.json?.message}`);
 
     if (co.data?.id) {
+      const adminPay = await api('POST', '/api/v1/payments/vnpay/create-url', { token: admin, body: { orderId: co.data.id, paymentPhase: 'FULL_100' } });
+      check('admin token -> 403 on vnpay create-url', adminPay.status === 403, `HTTP ${adminPay.status}`);
+
       const create = await api('POST', '/api/v1/payments/vnpay/create-url', { token: cust, body: { orderId: co.data.id, paymentPhase: 'FULL_100' } });
       if (check('VNPAY create-url returns a signed URL', create.status === 200 && create.data?.paymentUrl, `HTTP ${create.status} ${create.json?.message ?? ''}`)) {
-        const params = {
-          vnp_Amount: String(Math.round(num(create.data.amount) * 100)),
-          vnp_ResponseCode: '00',
-          vnp_TmnCode: new URL(create.data.paymentUrl).searchParams.get('vnp_TmnCode'),
-          vnp_TxnRef: create.data.transactionRef,
-        };
+        const dupCreate = await api('POST', '/api/v1/payments/vnpay/create-url', { token: cust, body: { orderId: co.data.id, paymentPhase: 'FULL_100' } });
+        check('double create-url while PENDING is rejected (400)', dupCreate.status === 400, `HTTP ${dupCreate.status}`);
+
+        const tmnCode = new URL(create.data.paymentUrl).searchParams.get('vnp_TmnCode');
         const sign = (p) => createHmac('sha512', VNPAY_SECRET)
           .update(Object.keys(p).sort().map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(p[k])}`).join('&'))
           .digest('hex');
         const ipnUrl = (p) => '/api/v1/payments/vnpay-ipn?' + new URLSearchParams({ ...p, vnp_SecureHash: sign(p) }).toString();
+        const returnUrl = (p) => '/api/v1/payments/vnpay-return?' + new URLSearchParams({ ...p, vnp_SecureHash: sign(p) }).toString();
 
+        // Simulate user cancelling on VNPAY (code 24) -> marks tx FAILED, allows retry with a NEW txnRef
+        const cancelParams = {
+          vnp_Amount: String(Math.round(num(create.data.amount) * 100)),
+          vnp_ResponseCode: '24',
+          vnp_TmnCode: tmnCode,
+          vnp_TxnRef: create.data.transactionRef,
+        };
+        const cancelRet = await api('GET', returnUrl(cancelParams));
+        if (cancelRet.status === 200) {
+          check('VNPAY cancel (code 24) returns Vietnamese message & FAILED', cancelRet.data?.verified === false && cancelRet.data?.paymentStatus === 'FAILED', JSON.stringify(cancelRet.data));
+        } else {
+          warn('VNPAY cancel return check skipped (VNPAY_HASH_SECRET mismatch?)', `HTTP ${cancelRet.status}`);
+        }
+
+        const retry = await api('POST', '/api/v1/payments/vnpay/create-url', { token: cust, body: { orderId: co.data.id, paymentPhase: 'FULL_100' } });
+        const activeRef = retry.status === 200 && retry.data?.transactionRef ? retry.data.transactionRef : create.data.transactionRef;
+        if (cancelRet.status === 200) {
+          check('retry after cancel creates a NEW transactionRef', retry.status === 200 && retry.data?.transactionRef !== create.data.transactionRef, `${create.data.transactionRef} vs ${retry.data?.transactionRef}`);
+        }
+
+        const params = {
+          vnp_Amount: String(Math.round(num(create.data.amount) * 100)),
+          vnp_ResponseCode: '00',
+          vnp_TmnCode: tmnCode,
+          vnp_TxnRef: activeRef,
+        };
+
+        const unknownRef = await api('GET', ipnUrl({ ...params, vnp_TxnRef: 'UNKNOWN-TXN-REF-999' }));
+        check('IPN rejects unknown txnRef (RspCode 01)', unknownRef.json?.RspCode === '01', JSON.stringify(unknownRef.json));
         const wrongAmount = await api('GET', ipnUrl({ ...params, vnp_Amount: '100' }));
         check('IPN rejects a wrong amount (RspCode 04)', wrongAmount.json?.RspCode === '04', JSON.stringify(wrongAmount.json));
         const bad = await api('GET', '/api/v1/payments/vnpay-ipn?' + new URLSearchParams({ ...params, vnp_SecureHash: 'bad' }).toString());
@@ -242,6 +273,8 @@ async function main() {
           check('IPN replay is idempotent (RspCode 02)', replay.json?.RspCode === '02', JSON.stringify(replay.json));
           const after = await api('GET', `/api/v1/orders/${co.data.id}`, { token: cust });
           check('order moved to IN_PRODUCTION and was paid once', after.data?.status === 'IN_PRODUCTION' && near(after.data?.paidAmount, create.data.amount), `${after.data?.status} paid=${after.data?.paidAmount}`);
+          const afterPaidCreate = await api('POST', '/api/v1/payments/vnpay/create-url', { token: cust, body: { orderId: co.data.id, paymentPhase: 'FULL_100' } });
+          check('create-url rejected after order is already paid (400)', afterPaidCreate.status === 400, `HTTP ${afterPaidCreate.status}`);
         }
       }
     }
