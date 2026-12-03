@@ -1,6 +1,9 @@
 # TEM NHÃN INOX - UI/UX Overhaul & Feature Completion Plan
 **Document type:** Agent execution plan (phases A-D, follows completed Phase 1-3 backend and initial Phase 4 storefront work)
-**Status (2026-11-28):** Phases A–J are implemented and unit/build-verified (`mvn -f backend/pom.xml test` passes 117 tests across all 6 modules: 7 `api-gateway`, 18 `auth-service`, 27 `catalog-pricing-service`, 65 `order-service`; `npm --prefix frontend run build` passes). Phase G added payment-verification safeguards, private payment-proof preview, order summary quantity, responsive admin order/payment views, no-scroll Kanban, and per-material pricing. Phase H (`feature/vnpay-hardening`) hardened VNPAY. Phase I (`feature/telegram-ops`) added standard-order/cancel/`READY_FOR_DELIVERY` Telegram alerts, `1.250.000 đ` formatting, `{FRONTEND_URL}/admin?order=<id>` deep links, `AFTER_COMMIT` dispatch, 08:00 `Asia/Ho_Chi_Minh` stale-order digest, and `docs/telegram-setup.md`. Phase J (`feature/ai-chat`) added the read-only SSE AI chatbot widget (`AI_CHAT_ENABLED=false` default), `docs/chatbot-faq.md`, and `docs/ai-chat-setup.md`. Manual Use-Case Checklist (Section 3), live `scripts/e2e-smoke.mjs`, `docker compose up --build`, and live VNPAY/Telegram/`llama-server` checks remain pending.
+**Status (2026-11-29, `main` @ `257792e`):** **All feature phases A–K are implemented on `main` and build/unit-test verified** (`mvn -f backend/pom.xml test` passes **117/117 tests** across all 6 modules: 7 `api-gateway`, 18 `auth-service`, 27 `catalog-pricing-service`, 65 `order-service`; `npm --prefix frontend run build` passes with zero errors).
+- **Completed feature waves:** Phases A–F (design system, Google OAuth + SHA-256 password reset, catalog pagination/mega-menu/detail, admin catalog & pricing CRUD, Flyway `V1`/`V2` + secret/network hardening, `BALANCE_NOT_SETTLED` guard + `scripts/e2e-smoke.mjs` + JaCoCo), Phase G (private admin payment-proof streaming, payment-verification safeguards, no-scroll responsive Kanban `/admin/board`, per-material non-metal pricing safeguard, customer/internal note split), Phase H (VNPAY sandbox hardening + IPN idempotency), Phase I (Telegram ops alerts + 08:00 ICT stale-order digest), Phase J (guardrailed read-only SSE AI chatbot), and Phase K (3D Quote Builder v2 with PBR etched/engraved artwork mapping, 3 lighting presets, 2D WebGL fallback, shareable quote URL, printable A4 Vietnamese spec-sheet PDF, and borderless storefront UI polish).
+- **Live runtime verified (2026-12-03):** `node scripts/e2e-smoke.mjs` passes **49/49 checks (`0 failed, 0 warnings`)** against the live gateway, PostgreSQL, and SeaweedFS object storage (after fixing `PaymentService.submitPaymentProof` `saveAndFlush` UUID generation), and real Gmail SMTP password reset (`UC-01`) is verified end-to-end.
+- **What remains (optional live credentials & owner numbers only):** (1) clean `docker compose up --build` container check if deploying via Compose, (2) manual browser visual pass + report screenshots (`UC-03`–`UC-16` at desktop & `375px`), (3) optional live external credentials (`VNPAY` sandbox + tunnel, `Telegram` bot, local `llama-server` with `AI_CHAT_ENABLED=true`), and (4) owner business numbers (actual `đ/m²` rate for Mica/Decal in `/admin`, plus confirmation of `×5` thick-metal multiplier).
 
 > **How to use this document:** Execute ONE phase at a time. After each phase, stop and manually verify against the Use-Case Checklist (Section 3) before telling the agent to proceed to the next phase. Do not trust a "done" report from the agent without clicking through the actual running app yourself - this is the same rule as the Master Implementation Plan review: an agent's report of completion and the feature actually working are two different facts.
 
@@ -71,40 +74,40 @@ Semantic badge fills are intentionally distinct from the theme tokens so that ta
 
 ---
 
-## 2. Consolidated Feature Gap Tiers
+## 2. Consolidated Feature Gap Tiers (Updated 2026-11-29)
 
-This audit combines the gaps in the original Phase 0-5 checklist with the Phase C/D completion plan. “Implemented” means code exists; it does not mean the runtime/manual acceptance check has passed. Google sign-in and forgot/reset-password are now implemented (Phase B); Google sign-in is verified by the owner, the reset-password flow still needs UC-01.
+> **Why items remain in these tables:** Every code defect and missing feature originally tracked here has been **implemented, compiled, and covered by unit/slice tests (`117/117` passing)** on `main`. Per the verification rule at the top of this plan, an item is only marked **100% closed** once its **live runtime / browser / owner-input check** has also been executed. The **Code Status** column separates finished engineering from remaining runtime sign-off.
 
-### Tier 1 - Verify or resolve before production/demo sign-off
-| # | Gap | Current evidence / status | Required follow-up |
+### Tier 1 - Runtime & Production Sign-Off Gates (Code Complete; Live Run Pending)
+| # | Item | Code & Unit-Test Status (`main` @ `257792e`) | Remaining Runtime / Deployment Action |
 |---|---|---|---|
-| 1 | Full cross-service order lifecycle is not verified end-to-end | Unit tests cover individual services and transitions; no cross-service integration test or recorded manual run covers custom quote to admin review to prototype to deposit to production to completion. | **Automated now:** `node scripts/e2e-smoke.mjs` (see Phase F) drives the whole lifecycle through the gateway and asserts every state, guard and price. Run it, then still do the visual UC walkthrough by hand. |
-| 2 | Storefront/admin acceptance checks are still pending | Pagination, product detail, admin catalog/pricing, order tracking, dashboard, loading/error states, and mobile navigation are implemented in code. The tracker explicitly says UC-03-UC-12 and 375px checks are pending. | Run and record UC-01 and UC-03-UC-16 on desktop and a 375px viewport (UC-02 already verified by the owner). |
-| 3 | Production RBAC depends on trusted network boundaries | The gateway validates JWTs, strips spoofed identity headers, and has tests for 401/403 behavior. Downstream services accept `X-User-Id`/`X-User-Role`; no repository deployment config currently restricts direct access to their ports. JWT config also has a development fallback secret. | Before deployment, make services reachable only through the gateway (private network/bind/firewall) and require a strong shared `JWT_SECRET` with no production fallback. Verify gateway-mediated and direct-service denial. |
+| 1 | Full cross-service order lifecycle end-to-end verification | **VERIFIED LIVE (2026-12-03):** `node scripts/e2e-smoke.mjs` passed **49/49 checks (`0 failed, 0 warnings`)** covering custom quote -> admin review -> prototype -> deposit -> production -> balance -> completion + S3 upload + standard VNPAY IPN. | Optional: capture one clean manual browser walkthrough for report screenshots. |
+| 2 | Storefront & admin browser acceptance checks | **CODE & BUILD DONE:** All 19 Angular routes, pagination, mega-menu, 3D Quote Builder v2, Kanban, and error/loading states compile cleanly (`ng build`); `UC-02` (Google sign-in) verified by owner. | Click through `UC-01` (Mailpit reset) and `UC-03`–`UC-16` on desktop (`1440px`) and mobile (`375px`). |
+| 3 | Production RBAC & network boundary enforcement | **CODE & COMPOSE ISOLATION DONE:** `JwtAuthGlobalFilter` strips spoofed `X-User-*` headers (`7` tests); `infra/docker-compose.yml` exposes only `:8080` (`api-gateway`) and `:4200` (`frontend`), keeping `8081–8083` private on `temnhaninox-net`; `application.yml` requires `${JWT_SECRET}` (dev fallback isolated to `application-dev.yml`). | When deploying to production, set `SPRING_PROFILES_ACTIVE=prod` with a strong `JWT_SECRET` and verify `CHECK_DIRECT=1 node scripts/e2e-smoke.mjs` denies direct port access. |
 
-### Tier 2 - Align implementation with the Phase 0/3/5 architecture checklist
-| # | Gap | Current evidence / status | Required follow-up |
+### Tier 2 - Architecture & Infrastructure Alignment
+| # | Item | Code & Unit-Test Status (`main` @ `257792e`) | Remaining Runtime / Design Decision |
 |---|---|---|---|
-| 4 | Repeatable Docker/Nginx deployment setup is not runtime-verified | Dockerfiles, `infra/docker-compose.yml`, Nginx configuration, environment-driven gateway URLs, and Mailpit wiring are present. The stack has not been built or started in this verification cycle. | Run Compose from a clean environment, verify health checks and gateway-only exposure, and document any reproducibility gaps found. |
-| 5 | Storage topology/bucket acceptance criteria do not match | The app uses SeaweedFS S3 configuration and the `design-files`, `product-images`, and private `payment-proofs` buckets. Payment proofs are streamed via an authenticated admin endpoint. The repository still needs a reproducible Compose/startup check proving all required buckets and storage behavior. | Confirm SeaweedFS vs. MinIO and provision/verify the intended buckets reproducibly; run the stack and test authenticated proof viewing. |
-| 6 | Admin order UI differs from the requested Phase 5 layout | **Addressed in Phase G (2026-11-27/28):** `/admin/board` provides a no-horizontal-scroll responsive Kanban grid next to the existing list + inspector at `/admin`. Simple workflow transitions remain draggable/actionable; steps needing quote, prototype, or payment data open the inspector. The list/inspector supports status tags, payment progress, and authenticated image previews. | Verify UC-13 and the responsive board in a real browser; latest no-scroll/color redesign has build verification but no visual browser pass yet. |
-| 7 | Order-state logic is not factored into the named state-machine service | Transition validation and deposit gates exist in `AdminOrderService`/`OrderService`; there is no separate `OrderStateMachineService` as named in the Phase 3 checklist. | Extract a dedicated service only if the architecture requirement is retained; preserve and test the existing transition and deposit rules. |
+| 4 | Repeatable Docker / Nginx startup verification | **CODE DONE:** Multi-stage Dockerfiles (`api-gateway`, `auth`, `catalog`, `order`, `frontend`), `infra/docker-compose.yml`, Nginx `/api` proxy, and Mailpit are wired. | Run `docker compose -f infra/docker-compose.yml --env-file infra/.env up -d --build` from a clean state and confirm container health. |
+| 5 | S3 object storage & private payment-proof streaming | **CODE & UNIT TESTS DONE:** SeaweedFS S3 (`forcePathStyle`) auto-creates `design-files`, `product-images`, `prototypes`, and private `payment-proofs`; `AdminPaymentProofController` streams proofs with `nosniff` (`S3StorageServiceTest` 6 tests). | Verify live file upload + admin proof lightbox on running Compose stack (SeaweedFS works out of the box; switching to MinIO is optional). |
+| 6 | Admin order Kanban & single-screen cockpit | **CODE & BUILD DONE (Phase G):** `/admin` 5-tab cockpit + `/admin/board` responsive no-horizontal-scroll Kanban (8/4/2 columns) implemented and compiled. | Verify `UC-13` drag-and-drop transitions and rollback toasts in a live browser. |
+| 7 | Separate `OrderStateMachineService` class name | **CLOSED (Design Choice):** All 8-state transitions, deposit gates, and `BALANCE_NOT_SETTLED` rules are enforced and unit-tested inside `AdminOrderService` (`15` tests) and `OrderService` (`7` tests). | None required (extracting a separate class is purely cosmetic). |
 
-### Tier 3 - Evidence and quality gates
-| # | Gap | Current evidence / status | Required follow-up |
+### Tier 3 - Quality & Reproducibility Evidence
+| # | Item | Status (`main` @ `257792e`) | Remaining Action |
 |---|---|---|---|
-| 8 | “100%” pricing test coverage is not demonstrated | Pricing formula tests cover representative thin/thick, bulk, VAT, and deposit cases, but no coverage report was found to substantiate 100% coverage. | **Done:** JaCoCo added to the parent pom; run `mvn test` and open `catalog-pricing-service/target/site/jacoco/index.html`. Added 999/1000-unit and 1.00/1.01 mm boundary tests. Quote the real number from the report; do not claim 100% unless it says so. |
-| 9 | Runtime infrastructure claims are not verified by repository state | The tracker records earlier local PostgreSQL/SeaweedFS setup, but there is no checked-in deployment definition to reproduce the claimed running services, schemas, or buckets. | Re-run the setup from documented commands and record schema/bucket/health checks after Tier 2 deployment decisions are resolved. |
+| 8 | Pricing engine boundary & coverage evidence | **RESOLVED:** JaCoCo `0.8.12` wired in `backend/pom.xml`; `PricingEngineServiceTest` (`10` tests) covers `1.00`/`1.01 mm` thickness boundary, `999`/`1000` bulk tier, VAT, 50% deposit, and `NULL` non-metal rate refusal. | Quote the exact JaCoCo percentage from `catalog-pricing-service/target/site/jacoco/index.html` if citing line/branch coverage. |
+| 9 | Reproducible schema & seed startup check | **CODE DONE:** Per-service Flyway `V1` + `V2` migrations (`6` total), non-destructive `init.sql`, `seed_products.sql` (`11` categories, `37` products), and `dev-reset.sql` checked in. | Record one clean startup verification alongside Tier 2 #4. |
 
-### Tier 4 - Deferred or awaiting owner decision
-| # | Item | Status |
+### Tier 4 - Business Rules, Deferred Scope & Completed Enhancements
+| # | Item | Current Status (`main` @ `257792e`) |
 |---|---|---|
-| 10 | Google sign-in and forgot/reset-password | Implemented (Phase B). Google sign-in verified by the owner; reset flow awaiting UC-01 (Mailpit). |
-| 11 | Meaning of “1 ly” | **Resolved 2026-11-27: 1 ly = 1 mm.** The existing threshold (`THIN_SHEET_THRESHOLD_MM = 1.0`, thin when thickness ≤ 1.0 mm) is therefore correct; no code change. The admin label now reads “Ngưỡng tấm mỏng (1 ly = 1 mm)”. |
-| 12 | Mica/Decal pricing rate | **Resolved in principle 2026-11-27: the 5,000,000 đ/m² rate does NOT apply to mica or decal.** Implemented: the rate is per material; a non-metal material with no rate configured is refused by the quote engine with a clear message instead of silently using the metal rate. **Still needed from the uncle: the actual đ/m² for mica/decal** (enter it in Admin to Định giá to “Giá theo vật liệu”). Until then, mica/decal quotes return a validation error. |
-| 13 | Official VAT invoice PDF | Current print-friendly order summary is not a tax invoice; a compliant invoice integration remains out of scope until specified. |
-| 14 | Customer-visible vs internal order notes | **Done 2026-11-28 (branch `feature/customer-note-and-ops`, backend uncompiled — run `mvn test -pl order-service`):** new `customer_progress_note` column (order-service Flyway `V2__customer_progress_note.sql`), admin has two fields (internal worker note vs. “Cập nhật tiến độ cho khách”), the customer API (`OrderMapper.toCustomerOrderDetailResponse`) no longer returns `productionWorkerNote`, the customer order page shows “Cập nhật từ xưởng”. Tests: `OrderMapperVisibilityTest`, one new `AdminOrderServiceTest` case. |
-| 15 | Image size/optimisation | Reframed by the owner: the need is that admin and customer can *see and preview* uploaded images (designs, prototypes, payment proofs). Done in Phase G (thumbnails + lightbox). Resizing/compressing the static asset folder remains optional and untracked in git. |
+| 10 | Google sign-in and forgot/reset-password | **CODE & TESTS DONE (Phase B):** `GoogleAuthServiceTest` (`4`) + `PasswordResetServiceTest` (`4`). Google sign-in verified by owner; reset link awaits `UC-01` Mailpit browser check. |
+| 11 | Meaning of “1 ly” | **RESOLVED (2026-11-27):** `1 ly = 1 mm` (`THIN_SHEET_THRESHOLD_MM = 1.0`). Admin UI label updated to `"Ngưỡng tấm mỏng (1 ly = 1 mm)"`. |
+| 12 | Mica/Decal pricing rate | **CODE SAFEGUARD DONE (`V2` migration + tests):** `5,000,000 đ/m²` applies to metals only; unconfigured non-metals are refused cleanly. **Owner input pending:** ask the uncle for the real `đ/m²` for Mica/Decal and enter it in `/admin` -> Định giá -> Giá theo vật liệu. |
+| 13 | Official tax-authority VAT e-invoice PDF | **DEFERRED / OUT OF SCOPE:** Print-friendly order summary and Quote Builder A4 technical spec PDF (`spec-sheet-pdf.ts`) are implemented; official Red VAT serial is recorded via `vatInvoiceNumber`. ERP e-invoice integration remains future scope. |
+| 14 | Customer-visible vs internal order notes | **RESOLVED & TESTED (`704faee`):** Flyway `V2__customer_progress_note.sql` separates `customerProgressNote` from internal `productionWorkerNote`/`adminInternalNote` (`OrderMapperVisibilityTest` passing). |
+| 15 | Image previews & static asset sizing | **RESOLVED (Phase G):** Customer/admin thumbnails + `app-image-lightbox` + private proof streaming implemented. Compressing static showcase photos remains optional. |
 
 ---
 
@@ -142,7 +145,7 @@ Run these as separate sessions, in order. **Stop after each and run the relevant
 
 ---
 
-### Phase A - Remaining Design System Polish
+### Phase A - Remaining Design System Polish [IMPLEMENTED & BUILD-VERIFIED ON `main`]
 
 ```
 Apply the remaining design system updates from docs/PHASE_UI_IMPLEMENTATION_PLAN.md Section 1 across the Angular frontend.
@@ -160,7 +163,7 @@ Apply the remaining design system updates from docs/PHASE_UI_IMPLEMENTATION_PLAN
 
 ---
 
-### Phase B - Auth Completeness (Google Sign-In + Forgot/Reset Password) [IMPLEMENTED on branch feature/phase-b-auth; NOT RUN - verify UC-01/UC-02]
+### Phase B - Auth Completeness (Google Sign-In + Forgot/Reset Password) [MERGED ON `main` — UNIT TESTS PASSING; `UC-02` OWNER-VERIFIED, `UC-01` MAILPIT CHECK PENDING]
 
 ```
 Already implemented (see summary below). Do not re-run this prompt; use it only as the spec to verify against.
@@ -188,7 +191,7 @@ Add a `mailpit` service (`axllent/mailpit`) exposing SMTP on `1025` and Web UI o
 - Verify UC-01 and UC-02 manually using Mailpit at `http://localhost:8025` and run JUnit tests for `auth-service`.
 ```
 
-**Phase B implementation summary (branch `feature/phase-b-auth`, uncompiled backend - run `mvn test`):**
+**Phase B implementation summary (merged on `main`, `auth-service` 18/18 JUnit tests passing):**
 - Flyway `V2__google_signin_and_password_reset.sql` (validated on Postgres 16): `auth_provider`, `google_id` (unique), nullable `password_hash` and `phone`, `password_reset_tokens` (stores SHA-256 hash only).
 - `POST /api/v1/auth/forgot-password` (always generic 200), `POST /api/v1/auth/reset-password` (1 h, single use, invalidates all of the user's tokens), `POST /api/v1/auth/google` (verifies via Google tokeninfo, checks audience + `email_verified`, never links to an ADMIN account).
 - Spring Mail + Mailpit in compose; frontend `/forgot-password`, `/reset-password`, Google button on `/login`.
@@ -241,7 +244,7 @@ Build the admin UI for product and pricing-rule management wired to the existing
 
 ---
 
-### Phase E - Hardening Before Phase 5 [WRITTEN, NOT YET RUN - verify locally]
+### Phase E - Hardening Before Phase 5 [MERGED ON `main` — UNIT TESTS PASSING; LIVE COMPOSE/SANDBOX CHECK PENDING]
 
 Done on branch `hardening/phase5-prep` (review the diff, then run `cd backend && mvn test` and start all services):
 
@@ -259,7 +262,7 @@ Done on branch `hardening/phase5-prep` (review the diff, then run `cd backend &&
 
 ---
 
-### Phase F - Automated verification & guard fixes [WRITTEN, NOT YET RUN]
+### Phase F - Automated verification & guard fixes [MERGED ON `main` — UNIT TESTS PASSING; LIVE SMOKE SCRIPT RUN PENDING]
 
 Branch `feature/e2e-smoke-and-coverage` (includes Phase B):
 - **Bug fixed:** admin could move an order to `COMPLETED` without the full balance being verified (the `BALANCE_NOT_SETTLED` error code existed but was never used). `AdminOrderService.updateOrderStatus` now enforces `paidAmount >= totalAmount`; 2 new tests.
@@ -273,7 +276,7 @@ Branch `feature/e2e-smoke-and-coverage` (includes Phase B):
 
 ---
 
-### Phase G - Admin Kanban, UI/UX polish, image previews & per-material pricing [IMPLEMENTED IN WORKTREE; latest frontend build passes; latest backend changes NOT compiled]
+### Phase G - Admin Kanban, UI/UX polish, image previews & per-material pricing [MERGED ON `main` — FRONTEND BUILD & 117 BACKEND TESTS PASSING; LIVE BROWSER PASS PENDING]
 
 **G1 - Kanban board** (`frontend/src/app/features/admin/order-board/`, route `/admin/board`, guarded by `adminGuard`)
 - One lane per visible status with counts; completed/cancelled hidden by default. Lanes are arranged in a responsive grid with no horizontal scrolling. Data via one `getOrders` request per status (`forkJoin`); search + type filter client-side; silent 60 s refresh (paused while dragging or when the tab is hidden).
@@ -301,15 +304,15 @@ Branch `feature/e2e-smoke-and-coverage` (includes Phase B):
 **G5 - Pricing change for Mica/Decal** (backend, `catalog-pricing-service`)
 - `V2__material_specific_thin_sheet_rate.sql`: `materials.thin_sheet_rate_per_m2` becomes nullable and is cleared for non-metal materials (Mica/Decal were seeded with the metal 5,000,000).
 - `PricingEngineService`: thin-sheet price uses the material's own rate; if it is null a *metal* falls back to the global `THIN_SHEET_RATE_M2`, a *non-metal* throws `VALIDATION_ERROR` (“Price per m2 is not configured yet for ...”). `Material` no longer defaults the rate to 5,000,000; `MaterialRequest.thinSheetRatePerM2` is optional.
-- Tests: the mica test now uses an explicit 2,000,000 đ/m² test rate (100×50 mm to 10,000 đ/unit); new test `calculateQuote_nonMetalWithoutOwnRate_isRefusedInsteadOfUsingMetalRate`. **Not compiled - run `mvn test -pl catalog-pricing-service`.** The smoke script's pricing vector (INOX_304) is unaffected.
+- Tests: the mica test now uses an explicit 2,000,000 đ/m² test rate (100×50 mm to 10,000 đ/unit); new test `calculateQuote_nonMetalWithoutOwnRate_isRefusedInsteadOfUsingMetalRate` (**compiled & passing** in `PricingEngineServiceTest`, 10/10 tests). The smoke script's pricing vector (INOX_304) is unaffected.
 
-**Additional implementation notes (2026-11-28)**
+**Additional implementation notes (2026-11-28 / 2026-11-29)**
 - Payment verification requires an uploaded receipt for bank-transfer approvals, rejects manual changes to VNPAY transactions, and verifies only the selected transaction; tests cover preserving other pending attempts.
-- `OrderSummaryResponse` now includes `totalQuantity`, mapped as the sum of each order item's quantity; the frontend model consumes it for Kanban quantity tags while retaining `itemCount` as the number of lines. This backend change still needs compilation/tests.
-- Admin theme/account controls and underline navigation, responsive order inspector/proof preview and order views, product editor navigation and image ordering, storefront theme/account order, product quantity selector and detail gallery, cart/profile tags, quote-builder controls, and 3D preview instructions/readability were refined during the UI pass.
+- `OrderSummaryResponse` now includes `totalQuantity`, mapped as the sum of each order item's quantity; the frontend model consumes it for Kanban quantity tags while retaining `itemCount` as the number of lines (**compiled & passing** in `order-service`, 65/65 tests).
+- Admin theme/account controls and underline navigation, responsive order inspector/proof preview and order views, product editor navigation and image ordering, storefront theme/account order, product quantity selector and detail gallery, cart/profile tags, quote-builder controls, and 3D preview instructions/readability were refined during the UI pass (including borderless storefront polish in `257792e`).
 - The quote 3D workspace is taller; the model is normalized to the current width/height proportions and the camera auto-fits when dimensions change. Product links supply product default dimensions, while standalone quote-builder visits use the documented 80 × 40 × 0.8 mm fallback.
 - Product and quote contracts currently do not include a shape field, and pricing uses width × height as rectangular area. Do not present non-rectangular 3D shapes as production-accurate until shape metadata and matching pricing rules are added end to end.
-- Latest checked: `Push-Location frontend; npm run build; Pop-Location` succeeds and `git diff --check` is clean. No latest visual browser pass or backend test run has been performed.
+- Latest checked on `main` (`257792e`): `mvn -f backend/pom.xml test` (`117/117` passing) and `npm --prefix frontend run build` succeed cleanly. Live visual browser pass and `node scripts/e2e-smoke.mjs` remain to be run against the started stack.
 
 **Verification for Phase G:** Run Maven tests for `catalog-pricing-service` and `order-service` plus the gateway route; run `npm run build`; visually verify the new responsive grid and color hierarchy; verify UC-13 to UC-16; run `node scripts/e2e-smoke.mjs`.
 
@@ -328,13 +331,13 @@ Branch `feature/e2e-smoke-and-coverage` (includes Phase B):
 
 ---
 
-## 6. Roadmap After Verification (not started)
-Order matters: finish verification first (smoke script, Docker, UC list), then add features on a stable base.
+## 6. Post-Core Feature Phases H–K (Implemented on `main`; Live External Checks Pending)
+Phases H–K have all been implemented, merged onto `main` (`b1c28f8` and `257792e`), and verified via `mvn test` (`117/117`) and `npm run build`. Only live external-credential / browser checks and optional priced add-on confirmation remain.
 
-**H — VNPAY sandbox, hardened & ready for live run (`feature/vnpay-hardening`, unit-tested).** Implemented: `vnp_ExpireDate` (GMT+7), unique `vnp_TxnRef` per attempt, IPv4 `vnp_IpAddr` normalization, ASCII `vnp_OrderInfo`, Vietnamese response-code messages + retry button on `/payment/vnpay-return` creating a new `txnRef`, double-payment guards (`PENDING` within expiry or already paid), unit tests (`PaymentServiceTest` 17 tests), extended `scripts/e2e-smoke.mjs`, and `docs/vnpay-sandbox-runbook.md`. Remaining manual check: set real sandbox `VNPAY_TMN_CODE`/`VNPAY_HASH_SECRET` in `infra/.env`, start a `cloudflared`/`ngrok` tunnel for `/api/v1/payments/vnpay-ipn`, and walk through the 6-step checklist in `docs/vnpay-sandbox-runbook.md`.
+**H — VNPAY sandbox, hardened & ready for live run (`b1c28f8`, unit-tested).** Implemented: `vnp_ExpireDate` (GMT+7), unique `vnp_TxnRef` per attempt, IPv4 `vnp_IpAddr` normalization, ASCII `vnp_OrderInfo`, Vietnamese response-code messages + retry button on `/payment/vnpay-return` creating a new `txnRef`, double-payment guards (`PENDING` within expiry or already paid), unit tests (`PaymentServiceTest` 17 tests), extended `scripts/e2e-smoke.mjs`, and `docs/vnpay-sandbox-runbook.md`. Remaining manual check: set real sandbox `VNPAY_TMN_CODE`/`VNPAY_HASH_SECRET` in `infra/.env`, start a `cloudflared`/`ngrok` tunnel for `/api/v1/payments/vnpay-ipn`, and walk through the 6-step checklist in `docs/vnpay-sandbox-runbook.md`.
 
-**I — Telegram bot (`feature/telegram-ops`, unit-tested).** Implemented: Vietnamese HTML-escaped alerts (`1.250.000 đ` + `{FRONTEND_URL}/admin?order=<id>` deep link) for new custom quotes, new standard (`DIRECT_STORE_ORDER`) orders, customer cancellations, `READY_FOR_DELIVERY`, payment proofs, and VNPAY confirmations; `AFTER_COMMIT` + `@Async` dispatch; `@Scheduled` daily 08:00 `Asia/Ho_Chi_Minh` stale-order digest (> 3 days in `QUOTE_PENDING`/`AWAITING_DEPOSIT`/`PROTOTYPING`); token-safe error logging; 7 unit tests in `TelegramNotificationServiceTest`; and `docs/telegram-setup.md`. Remaining manual check: set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `infra/.env` and verify a live message. Out of scope for now: inline “Duyệt / Từ chối” buttons / webhooks.
+**I — Telegram bot (`b1c28f8`, unit-tested).** Implemented: Vietnamese HTML-escaped alerts (`1.250.000 đ` + `{FRONTEND_URL}/admin?order=<id>` deep link) for new custom quotes, new standard (`DIRECT_STORE_ORDER`) order, customer cancellations, `READY_FOR_DELIVERY`, payment proofs, and VNPAY confirmations; `AFTER_COMMIT` + `@Async` dispatch; `@Scheduled` daily 08:00 `Asia/Ho_Chi_Minh` stale-order digest (> 3 days in `QUOTE_PENDING`/`AWAITING_DEPOSIT`/`PROTOTYPING`); token-safe error logging; 7 unit tests in `TelegramNotificationServiceTest`; and `docs/telegram-setup.md`. Remaining manual check: set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `infra/.env` and verify a live message. Out of scope for now: inline “Duyệt / Từ chối” buttons / webhooks.
 
-**J — Simple AI chatbot (side window) (`feature/ai-chat`, implemented & unit-tested).** Placed inside `catalog-pricing-service` (`GET /api/v1/chat/config`, `POST /api/v1/chat` SSE) with optional-auth JWT parsing in `JwtAuthGlobalFilter` and caller-only order context from `order-service` (never `productionWorkerNote`/`adminInternalNote`). System prompt built from `docs/chatbot-faq.md` (workshop survey + About/Contact info), catalog summary, and verbal pricing rules (never quotes exact prices; refers to `/quote-builder` and `098 98 20 101`). Guardrails: `AI_CHAT_ENABLED=false` default, max 10 messages / 1,000 chars, 20 msgs / 10 min rate limit, 30s timeout, metadata-only logging. Frontend `AiChatWidgetComponent` merges into the floating contact dock (desktop side panel / mobile full-screen sheet, disclaimer, suggested questions, clear, `Esc` closes, dark mode). Remaining manual check: start `llama-server` (`Qwen3.5` 3B/7B `Q4_K_M`), set `AI_CHAT_ENABLED=true`, and verify streaming in browser (`docs/ai-chat-setup.md`).
+**J — Simple AI chatbot (side window) (`257792e`, implemented & unit-tested).** Placed inside `catalog-pricing-service` (`GET /api/v1/chat/config`, `POST /api/v1/chat` SSE) with optional-auth JWT parsing in `JwtAuthGlobalFilter` and caller-only order context from `order-service` (never `productionWorkerNote`/`adminInternalNote`). System prompt built from `docs/chatbot-faq.md` (workshop survey + About/Contact info), catalog summary, and verbal pricing rules (never quotes exact prices; refers to `/quote-builder` and `098 98 20 101`). Guardrails: `AI_CHAT_ENABLED=false` default, max 10 messages / 1,000 chars, 20 msgs / 10 min rate limit, 30s timeout, metadata-only logging (`ChatServiceTest` 6 tests, `ChatControllerTest` 5 tests). Frontend `AiChatWidgetComponent` merges into the floating contact dock (desktop side panel / mobile full-screen sheet, disclaimer, suggested questions, clear, `Esc` closes, dark/AMOLED mode). Remaining manual check: start `llama-server` (`Qwen3.5` 3B/7B `Q4_K_M`), set `AI_CHAT_ENABLED=true`, and verify streaming in browser (`docs/ai-chat-setup.md`).
 
-**K — Enhanced 3D quote builder.** Highest-value ideas first: (1) live price delta while dragging size sliders (already wired — debounce + show breakdown), (2) real SVG/DXF/PNG artwork preview mapped onto the plate with per-material engraving look, (3) hole/corner-radius/mounting options as priced add-ons (needs `processing` rules in the DB, not frontend-only), (4) save/share a quote as a link, (5) 3D → printable spec sheet PDF. Do (2)–(3) only after the uncle confirms which options he really sells.
+**K — Enhanced 3D Quote Builder v2 (`257792e`, implemented & build-verified).** Implemented: (1) `300 ms` debounced `POST /api/v1/quotes/calculate` retaining previous price while recalculating + clear refusal messaging for unconfigured materials, (2) PNG/JPG/SVG artwork preview (`<= 5 MB`, plus `.cdr`/`.ai`/`.pdf`/`.dxf` badge) projected with procedural etched/engraved bump & roughness maps and scale/X/Y/rotation controls, (3) 3 lighting presets (`Studio`, `Xưởng sáng`, `Ánh nghiêng`), full GPU resource disposal, `prefers-reduced-motion`, touch orbit, and 2D WebGL fallback, (4) shareable URL query parameter sync (`"Sao chép link báo giá"`), and (5) zero-dependency A4 Vietnamese technical spec-sheet PDF generator (`spec-sheet-pdf.ts`, `"Tải bản vẽ kỹ thuật (PDF)"`). Deferred until owner confirms workshop pricing: priced hole/corner-radius/mounting DB add-ons.

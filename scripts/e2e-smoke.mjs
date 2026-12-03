@@ -12,11 +12,31 @@
  * Each run registers a throw-away customer and creates 2 orders: safe on a dev database only.
  */
 import { createHmac } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+function loadInfraDotEnv() {
+  const envPath = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'infra', '.env');
+  const out = {};
+  if (!existsSync(envPath)) return out;
+  for (const rawLine of readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    const val = line.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
+    if (val !== '') out[key] = val;
+  }
+  return out;
+}
+
+const dotEnv = loadInfraDotEnv();
 const BASE = process.env.BASE_URL ?? 'http://localhost:8080';
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? 'admin@temnhaninox.com';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? 'Admin@123456';
-const VNPAY_SECRET = process.env.VNPAY_HASH_SECRET ?? 'DEMO_HASH_SECRET_KEY_1234567890';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? dotEnv.ADMIN_EMAIL ?? 'admin@temnhaninox.com';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? dotEnv.ADMIN_PASSWORD ?? 'Admin@123456';
+const VNPAY_SECRET = process.env.VNPAY_HASH_SECRET ?? dotEnv.VNPAY_HASH_SECRET ?? 'DEMO_HASH_SECRET_KEY_1234567890';
 
 let passed = 0;
 const failures = [];
@@ -225,7 +245,9 @@ async function main() {
         check('double create-url while PENDING is rejected (400)', dupCreate.status === 400, `HTTP ${dupCreate.status}`);
 
         const tmnCode = new URL(create.data.paymentUrl).searchParams.get('vnp_TmnCode');
-        const sign = (p) => createHmac('sha512', VNPAY_SECRET)
+        const effectiveSecret = process.env.VNPAY_HASH_SECRET
+          ?? (tmnCode === 'DEMO_TMN_CODE' ? 'DEMO_HASH_SECRET_KEY_1234567890' : (dotEnv.VNPAY_HASH_SECRET ?? 'DEMO_HASH_SECRET_KEY_1234567890'));
+        const sign = (p) => createHmac('sha512', effectiveSecret)
           .update(Object.keys(p).sort().map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(p[k])}`).join('&'))
           .digest('hex');
         const ipnUrl = (p) => '/api/v1/payments/vnpay-ipn?' + new URLSearchParams({ ...p, vnp_SecureHash: sign(p) }).toString();

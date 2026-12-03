@@ -123,12 +123,13 @@ public class PaymentService {
                 .proofImageUrl(trimOrNull(request.getProofImageUrl()))
                 .build();
 
-        order.addPaymentTransaction(tx);
-        orderRepository.save(order);
+        tx.setOrder(order);
+        PaymentTransaction savedTx = paymentTransactionRepository.saveAndFlush(tx);
+        order.getPaymentTransactions().add(savedTx);
 
-        telegramNotificationService.notifyPaymentProofSubmitted(order, tx);
+        telegramNotificationService.notifyPaymentProofSubmitted(order, savedTx);
 
-        return OrderMapper.toPaymentTransactionResponse(tx);
+        return OrderMapper.toPaymentTransactionResponse(savedTx);
     }
 
     @Transactional

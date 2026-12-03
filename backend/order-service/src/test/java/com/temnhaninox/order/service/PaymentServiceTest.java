@@ -89,7 +89,13 @@ class PaymentServiceTest {
                 .build();
 
         when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
-        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentTransactionRepository.saveAndFlush(any(PaymentTransaction.class))).thenAnswer(inv -> {
+            PaymentTransaction arg = inv.getArgument(0);
+            if (arg.getId() == null) {
+                arg.setId(UUID.randomUUID());
+            }
+            return arg;
+        });
 
         SubmitPaymentProofRequest request = SubmitPaymentProofRequest.builder()
                 .paymentPhase(PaymentPhase.DEPOSIT_50)
@@ -101,6 +107,7 @@ class PaymentServiceTest {
 
         PaymentTransactionResponse response = paymentService.submitPaymentProof(customerId, orderId, request);
 
+        assertThat(response.getId()).isNotNull();
         assertThat(response.getStatus()).isEqualTo(PaymentStatus.PENDING);
         assertThat(response.getPaymentMethod()).isEqualTo(PaymentMethod.BANK_TRANSFER);
         assertThat(response.getAmount()).isEqualByComparingTo("500000.00");
