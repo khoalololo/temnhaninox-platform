@@ -824,7 +824,7 @@ html[data-theme="dark"] {
   .tni-table tbody td { padding: 0.875rem 1rem; border-bottom: 1px solid var(--color-border); vertical-align: middle; }
   .tni-table tbody tr:last-child td { border-bottom: 0; }
   .tni-table tbody tr.clickable { cursor: pointer; }
-  .tni-table tbody tr.clickable:hover td,
+  .tni-table tbody tr:hover td,
   .tni-table tbody tr.is-selected td { background: var(--color-surface); }
   .tni-table tbody tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--color-accent); }
 

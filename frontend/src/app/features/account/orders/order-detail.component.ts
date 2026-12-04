@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { OrderApiService } from '../../../core/services/order-api.service';
 import { QuoteApiService } from '../../../core/services/quote-api.service';
+import { ToastService } from '../../../shared/components/toast/toast.component';
 import { OrderDetail, OrderStatus, PaymentPhase } from '../../../core/models/order.models';
 import { VndCurrencyPipe } from '../../../core/pipes/vnd-currency.pipe';
 import { ButtonDirective } from '../../../shared/components/button/button.component';
@@ -282,13 +283,13 @@ import {
                     <button
                       type="button"
                       (click)="submitBankProof()"
-                      [disabled]="actionLoading()"
+                      [disabled]="actionLoading() || proofUploading()"
                       appButton
                       variant="secondary"
                       size="sm"
                       [fullWidth]="true"
                     >
-                      Gửi Xác Nhận Chuyển Khoản
+                      {{ proofUploading() ? 'Đang tải biên lai...' : 'Gửi Xác Nhận Chuyển Khoản' }}
                     </button>
                   </div>
                 </div>
@@ -589,6 +590,7 @@ export class OrderDetailComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly orderApi = inject(OrderApiService);
   private readonly quoteApi = inject(QuoteApiService);
+  private readonly toast = inject(ToastService);
 
   readonly order = signal<OrderDetail | null>(null);
   readonly loading = signal(true);
@@ -644,6 +646,7 @@ export class OrderDetailComponent implements OnInit {
 
   bankRef = '';
   proofUrl = '';
+  readonly proofUploading = signal(false);
 
   readonly steps: { key: OrderStatus; label: string }[] = [
     { key: 'QUOTE_PENDING', label: 'Chờ duyệt giá' },
@@ -834,11 +837,25 @@ export class OrderDetailComponent implements OnInit {
   onProofFileSelected(event: Event): void {
     const file = (event.target as HTMLInputElement).files?.[0];
     if (!file) return;
+    this.proofUploading.set(true);
+    this.error.set('');
     this.quoteApi.uploadFile(file, 'payment-proofs').subscribe({
       next: (res) => {
+        this.proofUploading.set(false);
         if (res.success && res.data) {
-          this.proofUrl = res.data.url;
+          this.proofUrl = res.data.url || res.data.key || '';
+          this.toast.show('Đã tải lên biên lai chuyển khoản.', 'success', 'Tải ảnh thành công');
+        } else {
+          const msg = res.message || 'Không thể tải lên biên lai.';
+          this.error.set(msg);
+          this.toast.show(msg, 'error', 'Tải biên lai thất bại');
         }
+      },
+      error: (err) => {
+        this.proofUploading.set(false);
+        const msg = err?.error?.message || 'Không thể tải lên biên lai chuyển khoản.';
+        this.error.set(msg);
+        this.toast.show(msg, 'error', 'Tải biên lai thất bại');
       },
     });
   }
@@ -846,24 +863,38 @@ export class OrderDetailComponent implements OnInit {
   submitBankProof(): void {
     const o = this.order();
     if (!o) return;
+    if (!this.proofUrl) {
+      const msg = 'Vui lòng tải lên ảnh hoặc PDF biên lai chuyển khoản trước khi gửi.';
+      this.error.set(msg);
+      this.toast.show(msg, 'error', 'Thiếu biên lai chuyển khoản');
+      return;
+    }
     this.actionLoading.set(true);
+    this.error.set('');
+    this.notice.set('');
     this.orderApi
       .submitPaymentProof(o.id, {
         paymentPhase: this.activePaymentPhase(),
         paymentMethod: 'BANK_TRANSFER',
         amount: this.payableNowAmount(),
         transactionRef: this.bankRef.trim() || o.orderCode,
-        proofImageUrl: this.proofUrl || undefined,
+        proofImageUrl: this.proofUrl,
       })
       .subscribe({
         next: () => {
           this.actionLoading.set(false);
-          this.notice.set('Đã gửi chứng từ chuyển khoản! Xưởng sẽ đối soát và xác nhận trong ít phút.');
+          const msg = 'Đã gửi chứng từ chuyển khoản! Xưởng sẽ đối soát và xác nhận trong ít phút.';
+          this.notice.set(msg);
+          this.toast.show(msg, 'success', 'Gửi xác nhận thành công');
+          this.bankRef = '';
+          this.proofUrl = '';
           this.loadOrder(o.id);
         },
         error: (err) => {
           this.actionLoading.set(false);
-          this.error.set(err?.error?.message || 'Gửi xác nhận chuyển khoản thất bại.');
+          const msg = err?.error?.message || 'Gửi xác nhận chuyển khoản thất bại.';
+          this.error.set(msg);
+          this.toast.show(msg, 'error', 'Gửi xác nhận thất bại');
         },
       });
   }

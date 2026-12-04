@@ -185,14 +185,14 @@ import {
                     <th>Mã đơn</th>
                     <th>Khách hàng</th>
                     <th>Trạng thái</th>
-                    @if (!selectedOrder()) { <th>Thanh toán</th> }
+                    <th>Thanh toán</th>
                     <th class="!text-right">Tổng tiền</th>
                     <th class="w-24 !text-right"></th>
                   </tr>
                 </thead>
                 <tbody>
                   @for (ord of orders(); track ord.id) {
-                    <tr class="clickable" [class.is-selected]="selectedOrder()?.id === ord.id" (click)="openOrder(ord.id)">
+                    <tr [class.is-selected]="selectedOrder()?.id === ord.id">
                       <td>
                         <div class="font-sans text-sm font-semibold tabular-nums text-text-primary">{{ ord.orderCode }}</div>
                         <div class="mt-1 flex flex-wrap items-center gap-1.5">
@@ -205,14 +205,14 @@ import {
                         <div class="text-[13px] text-text-secondary">{{ ord.itemCount }} mặt hàng · {{ ord.createdAt | date:'dd/MM/yyyy' }}</div>
                       </td>
                       <td><span class="tni-chip no-dot" [attr.data-tone]="statusTone(ord.status)">{{ statusLabel(ord.status) }}</span></td>
-                      @if (!selectedOrder()) {
-                        <td class="min-w-[9rem]">
-                          <div class="tni-progress" role="progressbar" [attr.aria-valuenow]="percentPaid(ord)" aria-valuemin="0" aria-valuemax="100"><span [style.width.%]="percentPaid(ord)"></span></div>
-                          <div class="mt-1 text-[13px] font-sans font-medium tabular-nums text-text-secondary">{{ percentPaid(ord) }}% đã thu</div>
-                        </td>
-                      }
+                      <td class="min-w-[9rem]">
+                        <div class="tni-progress" role="progressbar" [attr.aria-valuenow]="percentPaid(ord)" aria-valuemin="0" aria-valuemax="100"><span [style.width.%]="percentPaid(ord)"></span></div>
+                        <div class="mt-1 text-[13px] font-sans font-medium tabular-nums text-text-secondary">{{ percentPaid(ord) }}% đã thu</div>
+                      </td>
                       <td class="price-text min-w-36 whitespace-nowrap text-right font-sans font-semibold tabular-nums text-text-primary">{{ ord.totalAmount | vnd }}</td>
-                      <td class="w-24 min-w-24 whitespace-nowrap text-right"><span class="tni-row-action inline-flex whitespace-nowrap">Xử lý</span></td>
+                      <td class="w-24 min-w-24 whitespace-nowrap text-right">
+                        <button type="button" (click)="openOrder(ord.id, true)" class="tni-row-action inline-flex whitespace-nowrap cursor-pointer">Xử lý</button>
+                      </td>
                     </tr>
                   }
                 </tbody>
@@ -222,7 +222,7 @@ import {
               @for (ord of orders(); track ord.id) {
                 <button
                   type="button"
-                  (click)="openOrder(ord.id)"
+                  (click)="openOrder(ord.id, true)"
                   [attr.aria-label]="'Xử lý đơn hàng ' + ord.orderCode"
                   class="block w-full rounded-[8px] border border-border bg-bg-elevated p-4 text-left transition-colors hover:border-accent"
                   [class.border-accent]="selectedOrder()?.id === ord.id"
@@ -260,13 +260,13 @@ import {
 
           <!-- Right Detail Inspector Drawer -->
           @if (selectedOrder(); as ord) {
-            <div class="industrial-card w-full min-w-0 border-steel p-4 pb-20 space-y-6 text-sm sm:p-6">
+            <div id="admin-order-inspector" class="industrial-card w-full min-w-0 border-steel p-4 pb-20 space-y-6 text-sm sm:p-6">
               <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="font-mono font-bold text-base text-text-primary">{{ ord.orderCode }}</span>
                   <span class="tni-chip no-dot" [attr.data-tone]="statusTone(ord.status)">{{ statusLabel(ord.status) }}</span>
                 </div>
-                <button type="button" (click)="selectedOrder.set(null)" appButton variant="ghost" size="xs">
+                <button type="button" (click)="selectedOrder.set(null)" appButton variant="danger" size="xs">
                   <span class="inline-flex items-center gap-1">
                     <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12" /></svg>
                     Đóng
@@ -803,7 +803,9 @@ import {
                               <button type="button" (click)="moveProductImage(idx, -1)" [disabled]="idx === 0" class="image-action" [attr.aria-label]="'Đưa ảnh ' + (idx + 1) + ' lên trước'" [title]="idx === 0 ? 'Đã ở đầu danh sách' : 'Đưa lên trước'">
                                 <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6" /></svg>
                               </button>
-                              <button type="button" (click)="removeProductImage(idx)" class="image-action image-action-remove" [attr.aria-label]="'Xóa ảnh ' + (idx + 1)" title="Gỡ ảnh">×</button>
+                              <button type="button" (click)="removeProductImage(idx)" class="image-action image-action-remove" [attr.aria-label]="'Xóa ảnh ' + (idx + 1)" title="Gỡ ảnh">
+                                <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12" /></svg>
+                              </button>
                               <button type="button" (click)="moveProductImage(idx, 1)" [disabled]="idx === newProd.images.length - 1" class="image-action" [attr.aria-label]="'Đưa ảnh ' + (idx + 1) + ' xuống sau'" [title]="idx === newProd.images.length - 1 ? 'Đã ở cuối danh sách' : 'Đưa xuống sau'">
                                 <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 5v14m0 0 6-6m-6 6-6-6" /></svg>
                               </button>
@@ -1424,7 +1426,7 @@ export class AdminCockpitComponent implements OnInit, OnDestroy {
     this.loadCustomers();
   }
 
-  openOrder(id: string): void {
+  openOrder(id: string, scroll = false): void {
     this.adminApi.getOrderDetail(id).subscribe({
       next: (res) => {
         if (res.success && res.data) {
@@ -1436,10 +1438,35 @@ export class AdminCockpitComponent implements OnInit, OnDestroy {
           for (const item of res.data.items) {
             this.itemPriceOverrides[item.id] = item.finalUnitPrice;
           }
+          if (scroll) {
+            setTimeout(() => this.scrollToOrderInspector(), 40);
+          }
         }
       },
       error: (err) => this.notifyError(err?.error?.message || 'Không thể tải chi tiết đơn hàng.'),
     });
+  }
+
+  private scrollToOrderInspector(): void {
+    const el = document.getElementById('admin-order-inspector');
+    if (!el) return;
+    const targetY = Math.max(0, el.getBoundingClientRect().top + window.scrollY - 16);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      window.scrollTo(0, targetY);
+      return;
+    }
+    const startY = window.scrollY;
+    const distance = targetY - startY;
+    if (Math.abs(distance) < 4) return;
+    const duration = 220;
+    const startTime = performance.now();
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      window.scrollTo(0, startY + distance * eased);
+      if (progress < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
 
   approveQuote(orderId: string): void {

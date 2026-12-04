@@ -172,7 +172,8 @@ const OPEN_ORDER_HINT: Partial<Record<OrderStatus, string>> = {
                                 [disabled]="!!next.blocked || moving() === o.id"
                                 [attr.title]="next.blocked || null"
                                 (click)="$event.stopPropagation(); move(o, next.to)">
-                          {{ next.label }} <span aria-hidden="true">→</span>
+                          {{ next.label }}
+                          <svg viewBox="0 0 24 24" class="inline-block h-3.5 w-3.5 align-middle" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
                         </button>
                         @if (next.blocked) { <span class="text-[11px] leading-4 text-text-muted">{{ next.blocked }}</span> }
                       </div>

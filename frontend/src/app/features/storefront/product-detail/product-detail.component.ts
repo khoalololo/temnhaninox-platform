@@ -728,12 +728,23 @@ export class ProductDetailComponent implements OnInit {
     if (images.length < 2) return;
     const currentIndex = Math.max(0, this.activeImageIndex());
     const nextIndex = (currentIndex + direction + images.length) % images.length;
-    const nextPosition = this.productCarouselPosition() + direction;
+
+    // Snap back into [1..images.length] if a rapid click fired before transitionend completed
+    let basePosition = this.productCarouselPosition();
+    if (basePosition <= 0 || basePosition >= images.length + 1) {
+      basePosition = currentIndex + 1;
+      this.productCarouselTransitionEnabled.set(false);
+      this.productCarouselPosition.set(basePosition);
+    }
+
+    const nextPosition = basePosition + direction;
     this.activeImage.set(images[nextIndex]);
     this.mainImageBroken.set(false);
     this.lightboxZoom.set(1);
-    this.productCarouselTransitionEnabled.set(true);
-    this.productCarouselPosition.set(nextPosition);
+    requestAnimationFrame(() => {
+      this.productCarouselTransitionEnabled.set(true);
+      this.productCarouselPosition.set(nextPosition);
+    });
   }
 
   productCarouselTransform(): string {
@@ -751,9 +762,9 @@ export class ProductDetailComponent implements OnInit {
     const images = this.galleryImages();
     if (images.length < 2) return;
     const position = this.productCarouselPosition();
-    if (position === 0 || position === images.length + 1) {
+    if (position <= 0 || position >= images.length + 1) {
       this.productCarouselTransitionEnabled.set(false);
-      this.productCarouselPosition.set(position === 0 ? images.length : 1);
+      this.productCarouselPosition.set(position <= 0 ? images.length : 1);
       requestAnimationFrame(() => this.productCarouselTransitionEnabled.set(true));
     }
   }
@@ -761,7 +772,7 @@ export class ProductDetailComponent implements OnInit {
   startProductGalleryDrag(event: PointerEvent): void {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     const target = event.target;
-    if (target instanceof HTMLElement && target.closest('button')) return;
+    if (target instanceof Element && target.closest('button')) return;
     const frame = event.currentTarget as HTMLElement;
     if (!frame) return;
     this.productGalleryFrame = frame;
